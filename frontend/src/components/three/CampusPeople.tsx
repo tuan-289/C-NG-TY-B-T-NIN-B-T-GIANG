@@ -4,99 +4,89 @@ import * as THREE from 'three';
 import { Employee, Room } from '../../types';
 import { EmployeeAvatar3D } from './EmployeeAvatar3D';
 import { EmployeeNavState, MeetingPhase } from './EmployeeNavigation';
-import { HQ_CENTER } from './campusLayout';
+import { HQ_CENTER, QualityLevel } from './campusLayout';
+import { EXACT_41_SEAT_MAP, T2_FLOOR_Y } from './hqFloor2Layout';
 
 interface CampusPeopleProps {
   employees: Employee[];
   rooms: Room[];
   activeFloor: number | null;
+  facadeVisible?: boolean;
+  quality?: QualityLevel;
   showLabels: boolean;
   meetingPhase: MeetingPhase;
   speakingEmployeeId?: string | null;
   chairmanSpeaking?: boolean;
+  vipHiddenEmployeeIds?: string[]; // Temporarily hides static desk clone for staff actively participating in VIP Journey!
   onSelectEmployee: (employee: Employee) => void;
   onNavStateChange?: (empId: string, state: EmployeeNavState) => void;
   selectedEmployeeId?: string;
 }
 
-interface PedestrianSpec {
-  id: string;
-  startX: number;
-  z: number;
-  minX: number;
-  maxX: number;
-  speed: number;
-  suitColor: string;
-  hairColor: string;
-  dir: 1 | -1;
-}
-
-const PEDESTRIANS: PedestrianSpec[] = [
-  { id: 'ped-1', startX: -28, z: 21.8, minX: -58, maxX: 58, speed: 1.5, suitColor: '#0F766E', hairColor: '#1E1B18', dir: 1 },
-  { id: 'ped-2', startX: 12, z: 22.8, minX: -58, maxX: 58, speed: 1.35, suitColor: '#1D4ED8', hairColor: '#3B2314', dir: -1 },
-  { id: 'ped-3', startX: -6, z: 20.8, minX: -54, maxX: 54, speed: 1.15, suitColor: '#BE185D', hairColor: '#1C1917', dir: 1 },
-  { id: 'ped-4', startX: 35, z: 21.9, minX: -58, maxX: 58, speed: 1.45, suitColor: '#334155', hairColor: '#27272A', dir: -1 },
-  { id: 'ped-5', startX: -42, z: 38.2, minX: -60, maxX: 60, speed: 1.3, suitColor: '#B45309', hairColor: '#18181B', dir: 1 },
-  { id: 'ped-6', startX: 24, z: 38.6, minX: -60, maxX: 60, speed: 1.25, suitColor: '#4338CA', hairColor: '#27272A', dir: -1 }
-];
-
-const StrollingPedestrian: React.FC<{ spec: PedestrianSpec }> = ({ spec }) => {
+const T2CorridorWalker: React.FC<{ startX: number; z: number; minX: number; maxX: number; speed: number; suitColor: string; dir: 1 | -1 }> = ({
+  startX,
+  z,
+  minX,
+  maxX,
+  speed,
+  suitColor,
+  dir
+}) => {
   const rootRef = useRef<THREE.Group>(null);
   const leftLeg = useRef<THREE.Mesh>(null);
   const rightLeg = useRef<THREE.Mesh>(null);
-  const xRef = useRef(spec.startX);
+  const xRef = useRef(startX);
 
   useFrame(({ clock }, delta) => {
-    if (!rootRef.current) return;
-    xRef.current += spec.dir * spec.speed * Math.min(delta, 0.05);
-    if (spec.dir === 1 && xRef.current > spec.maxX) xRef.current = spec.minX;
-    if (spec.dir === -1 && xRef.current < spec.minX) xRef.current = spec.maxX;
+    if (!rootRef.current || document.hidden) return;
+    xRef.current += dir * speed * Math.min(delta, 0.05);
+    if (dir === 1 && xRef.current > maxX) xRef.current = minX;
+    if (dir === -1 && xRef.current < minX) xRef.current = maxX;
     rootRef.current.position.x = xRef.current;
-
-    const swing = Math.sin(clock.elapsedTime * 5.2 + spec.startX) * 0.35;
+    const swing = Math.sin(clock.elapsedTime * 5.0 + startX) * 0.34;
     if (leftLeg.current) leftLeg.current.rotation.x = swing;
     if (rightLeg.current) rightLeg.current.rotation.x = -swing;
   });
 
   return (
-    <group
-      ref={rootRef}
-      position={[spec.startX, 0.14, spec.z]}
-      rotation={[0, spec.dir === 1 ? Math.PI / 2 : -Math.PI / 2, 0]}
-      scale={0.86}
-    >
-      <mesh ref={leftLeg} position={[-0.09, 0.36, 0]} castShadow>
-        <capsuleGeometry args={[0.068, 0.48, 6, 10]} />
-        <meshStandardMaterial color="#1E293B" roughness={0.65} />
+    <group ref={rootRef} position={[startX, T2_FLOOR_Y, z]} rotation={[0, dir === 1 ? Math.PI / 2 : -Math.PI / 2, 0]} scale={0.88}>
+      <mesh ref={leftLeg} position={[-0.08, 0.36, 0]}>
+        <capsuleGeometry args={[0.065, 0.44, 6, 8]} />
+        <meshStandardMaterial color="#1E293B" roughness={0.6} />
       </mesh>
-      <mesh ref={rightLeg} position={[0.09, 0.36, 0]} castShadow>
-        <capsuleGeometry args={[0.068, 0.48, 6, 10]} />
-        <meshStandardMaterial color="#1E293B" roughness={0.65} />
+      <mesh ref={rightLeg} position={[0.08, 0.36, 0]}>
+        <capsuleGeometry args={[0.065, 0.44, 6, 8]} />
+        <meshStandardMaterial color="#1E293B" roughness={0.6} />
       </mesh>
-      <mesh position={[0, 1.0, 0]} castShadow>
-        <cylinderGeometry args={[0.19, 0.15, 0.48, 12]} />
-        <meshStandardMaterial color={spec.suitColor} roughness={0.55} />
+      <mesh position={[0, 0.98, 0]}>
+        <cylinderGeometry args={[0.18, 0.14, 0.46, 10]} />
+        <meshStandardMaterial color={suitColor} roughness={0.5} />
       </mesh>
-      <mesh position={[0, 1.48, 0]} castShadow>
-        <sphereGeometry args={[0.15, 16, 16]} />
+      <mesh position={[0, 1.44, 0]}>
+        <sphereGeometry args={[0.145, 12, 12]} />
         <meshStandardMaterial color="#F1C27D" roughness={0.5} />
-      </mesh>
-      <mesh position={[0, 1.54, -0.015]}>
-        <sphereGeometry args={[0.155, 14, 14, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
-        <meshStandardMaterial color={spec.hairColor} roughness={0.65} />
       </mesh>
     </group>
   );
 };
 
-export const CampusPeople: React.FC<CampusPeopleProps> = ({
+/**
+ * Renders ALL 41 unique employees (emp-01..emp-41) inside the 2-floor HQ:
+ * - 4 stationed in Tầng 1 EV Showroom
+ * - 37 stationed at exact desks/chairs across ALL Floor 2 offices
+ * During Company Meetings, ALL 41 navigate cleanly to the Tầng 2 Boardroom!
+ */
+export const CampusPeople: React.FC<CampusPeopleProps> = React.memo(({
   employees,
   rooms,
   activeFloor,
+  facadeVisible = true,
+  quality = 'balanced',
   showLabels,
   meetingPhase,
   speakingEmployeeId,
   chairmanSpeaking,
+  vipHiddenEmployeeIds = [],
   onSelectEmployee,
   onNavStateChange,
   selectedEmployeeId
@@ -107,59 +97,81 @@ export const CampusPeople: React.FC<CampusPeopleProps> = ({
     return map;
   }, [rooms]);
 
-  // Sort deterministically so emp-duy (Chairman) always gets seat 0 at head of table
-  const orderedEmployees = useMemo(() => {
+  const ordered = useMemo(() => {
+    const rankOf = (id: string) => (id === 'emp-chairman' ? 0 : id === 'emp-vice-chairman' ? 1 : 2);
     const sorted = [...employees].sort((a, b) => {
-      if (a.id === 'emp-duy') return -1;
-      if (b.id === 'emp-duy') return 1;
+      const ra = rankOf(a.id);
+      const rb = rankOf(b.id);
+      if (ra !== rb) return ra - rb;
       return a.code.localeCompare(b.code);
     });
     const slotCounts = new Map<string, number>();
     return sorted.map((emp, seatIndex) => {
-      const room = roomMap.get(emp.roomId);
-      const slotIndex = slotCounts.get(emp.roomId) ?? 0;
-      slotCounts.set(emp.roomId, slotIndex + 1);
-      return { employee: emp, room, slotIndex, seatIndex };
+      const assigned = EXACT_41_SEAT_MAP[emp.id];
+      const rid = assigned?.roomId ?? emp.roomId;
+      const room = roomMap.get(rid);
+      const slotIndex = slotCounts.get(rid) ?? 0;
+      slotCounts.set(rid, slotIndex + 1);
+      return {
+        employee: emp,
+        room,
+        floor: assigned?.floor ?? room?.floor ?? 2,
+        slotIndex,
+        seatIndex
+      };
     });
   }, [employees, roomMap]);
 
+  // ALWAYS keep ALL 37 Floor 2 staff + 4 Showroom staff rendered whenever their floor is visible,
+  // so every office on Floor 2 shows live working employees clearly through the transparent glass facade!
+  // Performance is preserved via lightweight Distance-LOD inside EmployeeAvatar3D (-79% draw calls from afar!).
+  const showFloor2Staff = activeFloor === null || activeFloor === 2 || !facadeVisible || meetingPhase !== 'idle';
+
   return (
-    <group name="campus-people">
-      <group position={HQ_CENTER}>
-        {orderedEmployees.map(({ employee, room, slotIndex, seatIndex }) => {
-          const empFloor = room?.floor ?? employee.floor ?? 1;
-          // During any active company meeting, ALL employees remain visible so user watches them move from Floors 1..4 to Floor 4 Boardroom!
-          const hiddenByFloorFilter =
-            meetingPhase === 'idle' && activeFloor !== null && empFloor !== activeFloor;
-          if (hiddenByFloorFilter) return null;
+    <group position={HQ_CENTER} name="campus-people-41-exact">
+      {ordered.map(({ employee, room, floor, slotIndex, seatIndex }) => {
+        // Avoid duplicating staff currently acting live inside the VIP Customer Journey!
+        if (vipHiddenEmployeeIds.includes(employee.id)) return null;
+        // In Floor 2 Cutaway mode show ALL 37 Floor 2 staff clearly; in Floor 1 show all 4 Showroom staff
+        const hiddenByFloorFilter =
+          meetingPhase === 'idle' && activeFloor !== null && floor !== activeFloor;
+        if (hiddenByFloorFilter) return null;
 
-          return (
-            <EmployeeAvatar3D
-              key={employee.id}
-              employee={employee}
-              room={room}
-              slotIndex={slotIndex}
-              seatIndex={seatIndex}
-              isSelected={selectedEmployeeId === employee.id}
-              onSelect={onSelectEmployee}
-              showBadges={
-                showLabels &&
-                (selectedEmployeeId === employee.id ||
-                  activeFloor !== null ||
-                  meetingPhase !== 'idle')
-              }
-              meetingPhase={meetingPhase}
-              isSpeaking={speakingEmployeeId === employee.id}
-              chairmanSpeaking={chairmanSpeaking}
-              onNavStateChange={onNavStateChange}
-            />
-          );
-        })}
-      </group>
+        return (
+          <EmployeeAvatar3D
+            key={employee.id}
+            employee={employee}
+            room={room}
+            slotIndex={slotIndex}
+            seatIndex={seatIndex}
+            isSelected={selectedEmployeeId === employee.id}
+            onSelect={onSelectEmployee}
+            showBadges={
+              showLabels &&
+              (selectedEmployeeId === employee.id ||
+                meetingPhase !== 'idle' ||
+                (activeFloor === 2 && employee.role.includes('Trưởng')) ||
+                employee.id === 'emp-chairman' ||
+                employee.id === 'emp-vice-chairman')
+            }
+            meetingPhase={meetingPhase}
+            isSpeaking={
+              speakingEmployeeId === employee.id ||
+              (chairmanSpeaking && employee.id === 'emp-chairman')
+            }
+            chairmanSpeaking={chairmanSpeaking}
+            onNavStateChange={onNavStateChange}
+          />
+        );
+      })}
 
-      {PEDESTRIANS.map((spec) => (
-        <StrollingPedestrian key={spec.id} spec={spec} />
-      ))}
+      {/* Lively subtle corridor walkers on Tầng 2 central boulevard (visible whenever Floor 2 is visible!) */}
+      {showFloor2Staff && (activeFloor === 2 || activeFloor === null) && meetingPhase === 'idle' && (
+        <>
+          <T2CorridorWalker startX={-24} z={0.6} minX={-38} maxX={-8} speed={1.4} suitColor="#1E3A5F" dir={1} />
+          <T2CorridorWalker startX={20} z={-0.6} minX={8} maxX={38} speed={1.2} suitColor="#0F766E" dir={-1} />
+        </>
+      )}
     </group>
   );
-};
+});

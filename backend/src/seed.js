@@ -307,6 +307,7 @@ export function seedIfEmpty() {
 export function syncBrandAndStaffMigrations() {
   const now = new Date().toISOString();
   const settings = db.prepare('SELECT companyName FROM CompanySettings WHERE id = 1').get();
+  if (settings?.companyName === 'NGUYỄN ANH TUẤN MOTORS') return;
   const needsBrandSync = settings && settings.companyName !== 'ANH TUẤN AUTO';
   const hasChiHieu = db.prepare("SELECT id FROM Employees WHERE id = 'emp-chihieu'").get();
 
@@ -405,6 +406,8 @@ export function syncBrandAndStaffMigrations() {
  * modifying or deleting any existing records.
  */
 export function seedEnterpriseModulesIfEmpty() {
+  const settings = db.prepare('SELECT companyName FROM CompanySettings WHERE id = 1').get();
+  if (settings?.companyName === 'NGUYỄN ANH TUẤN MOTORS') return;
   const now = new Date().toISOString();
 
   if (db.prepare('SELECT COUNT(*) AS cnt FROM Meetings').get().cnt === 0) {

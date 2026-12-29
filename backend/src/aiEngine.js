@@ -22,25 +22,27 @@ export function executeEmployeeSkill(employeeId, promptText) {
   const skill2 = skills[1]?.skillName || 'Kỹ năng 2';
 
   switch (employeeId) {
+    case 'emp-chairman':
     case 'emp-duy': {
       const cars = db.prepare('SELECT COUNT(*) AS models, COALESCE(SUM(quantity),0) AS stock FROM CarInventory').get();
       const orders = db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(totalVnd),0) AS rev FROM Orders').get();
-      const emps = db.prepare('SELECT COUNT(*) AS cnt FROM Employees').get();
-      const targetRevenue = Math.max(orders.rev * 2.5, 35000000000);
+      const emps = db.prepare("SELECT COUNT(*) AS cnt FROM Employees WHERE staffCategory = 'employee'").get();
+      const targetRevenue = Math.max(orders.rev * 2.5, 45000000000);
       return {
-        skillUsed: `${skills[0]?.skillCode} & ${skills[1]?.skillCode}`,
-        summary: `Giám đốc Anh Tuấn đã áp dụng [${skill1}] và [${skill2}]: Đánh giá ${cars.stock} xe tồn kho trên ${cars.models} mẫu, doanh số hiện tại ${fmtVnd(orders.rev)} (${orders.cnt} đơn). Đề xuất mục tiêu tăng trưởng lên ${fmtVnd(targetRevenue)} với trọng tâm SUV Điện (VF 8/VF 9) và Xe Sang (GLC 300/BMW 530i), điều phối đồng bộ ${emps.cnt} nhân sự AI.`,
+        skillUsed: `${skills[0]?.skillCode || 'Corporate Strategy'} & ${skills[1]?.skillCode || 'Executive Governance'}`,
+        summary: `Chủ tịch Nguyễn Anh Tuấn đã chỉ đạo [${skill1}] và [${skill2}]: Đánh giá ${cars.stock} xe điện BEV trên ${cars.models} phiên bản, doanh số hiện tại ${fmtVnd(orders.rev)} (${orders.cnt} đơn). Mục tiêu tăng trưởng tập đoàn đạt ${fmtVnd(targetRevenue)}, điều phối đồng bộ Phó Chủ tịch Đỗ Chí Hiếu và ${emps.cnt} nhân viên toàn tập đoàn.`,
         data: { stock: cars.stock, currentRevenueVnd: orders.rev, targetRevenueVnd: targetRevenue, activeStaff: emps.cnt }
       };
     }
 
+    case 'emp-vice-chairman':
     case 'emp-chihieu': {
       const depts = db.prepare('SELECT COUNT(*) AS cnt, AVG(performanceScore) AS avgPerf FROM Departments').get();
       const tasks = db.prepare("SELECT COUNT(*) AS cnt, SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS done FROM Tasks").get();
       const orders = db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(totalVnd),0) AS rev FROM Orders').get();
       return {
-        skillUsed: `${skills[0]?.skillCode} & ${skills[1]?.skillCode}`,
-        summary: `Phó giám đốc Chí Hiếu đã áp dụng [${skill1}] & [${skill2}]: Rà soát ${depts.cnt} khối phòng ban (hiệu suất TB ${Number(depts.avgPerf || 0).toFixed(1)}%), ${tasks.done}/${tasks.cnt} nhiệm vụ đã hoàn tất và ${orders.cnt} hợp đồng/báo giá trị giá ${fmtVnd(orders.rev)}. Đề xuất đẩy nhanh tiến độ bàn giao xe VIP và mở rộng đối tác doanh nghiệp.`,
+        skillUsed: `${skills[0]?.skillCode || 'Operations Leadership'} & ${skills[1]?.skillCode || 'Strategic Partnerships'}`,
+        summary: `Phó Chủ tịch Đỗ Chí Hiếu đã thực thi [${skill1}] & [${skill2}]: Rà soát ${depts.cnt} khối phòng ban (hiệu suất TB ${Number(depts.avgPerf || 0).toFixed(1)}%), ${tasks.done}/${tasks.cnt} nhiệm vụ hoàn tất và ${orders.cnt} đơn hàng trị giá ${fmtVnd(orders.rev)}. Báo cáo Chủ tịch Nguyễn Anh Tuấn sẵn sàng đẩy nhanh tiến độ Nhà máy EV và bàn giao Showroom.`,
         data: { departments: depts.cnt, avgPerf: Number((depts.avgPerf || 0).toFixed(1)), completedTasks: tasks.done, totalRevenueVnd: orders.rev }
       };
     }
@@ -223,32 +225,29 @@ export function executeEmployeeSkill(employeeId, promptText) {
 }
 
 /**
- * Giám đốc Anh Tuấn analyzes the Vietnamese prompt and routes to 1 or more appropriate employees.
+ * Chủ tịch Nguyễn Anh Tuấn & Trung tâm AI phân tích lệnh tiếng Việt và điều phối nhân sự phù hợp.
  */
 export function analyzeCommandAndSelectAssignees(promptText) {
   const norm = normalizeText(promptText);
 
   const rules = [
-    { id: 'emp-duy', names: ['anh tuan', 'tuan', 'giam doc', 'duy'], keywords: ['chien luoc', 'ke hoach kinh doanh', 'dinh huong', 'toan cong ty', 'tong the', 'muc tieu'] },
-    { id: 'emp-chihieu', names: ['chi hieu', 'hieu', 'pho giam doc'], keywords: ['pho giam doc', 'doi tac', 'dieu hanh khoi', 'van hanh lien phong ban'] },
-    { id: 'emp-quang', names: ['quang', 'tro ly'], keywords: ['tong hop cong viec', 'dieu phoi', 'tien do chung', 'hop', 'bao cao tong hop'] },
-    { id: 'emp-anna', names: ['anna', 'truong phong kinh doanh'], keywords: ['doanh so', 'ban hang', 'chot don', 'don hang', 'doanh thu', 'chi tieu ban'] },
-    { id: 'emp-david', names: ['david'], keywords: ['tu van khach', 'tu van mua xe', 'thong so xe', 'de xuat xe', 'chon xe', 'bao gia xe', 'khach hang mua'] },
-    { id: 'emp-lisa', names: ['lisa'], keywords: ['ke toan', 'hoa don', 'chung tu', 'thue', 'gtgt', 'cong no'] },
-    { id: 'emp-michael', names: ['michael'], keywords: ['tai chinh', 'chi phi', 'ngan sach', 'du toan', 'loi nhuan', 'gia von'] },
-    { id: 'emp-sophia', names: ['sophia', 'nhan su'], keywords: ['nhan su', 'hieu suat nhan vien', 'kpi', 'danh gia nhan vien', 'doi ngu'] },
-    { id: 'emp-daniel', names: ['daniel', 'du lieu'], keywords: ['phan tich du lieu', 'truc quan', 'bieu do', 'xu huong', 'data', 'thong ke'] },
-    { id: 'emp-emma', names: ['emma', 'marketing'], keywords: ['marketing', 'quang cao', 'chien dich', 'noi dung', 'truyen thong', 'lai thu'] },
-    { id: 'emp-ryan', names: ['ryan', 'van hanh'], keywords: ['kho xe', 'ton kho', 'giao nhan', 'nhap kho', 'van hanh'] },
-    { id: 'emp-alex', names: ['alex', 'ky thuat'], keywords: ['bao duong', 'ky thuat', 'chan doan', 'sua chua', 'pdi', 'dong co', 'pin'] },
-    { id: 'emp-kevin', names: ['kevin', 'cham soc'], keywords: ['cham soc khach hang', 'phan hoi', 'khieu nai', 'hau mai', 'hai long'] },
-    { id: 'emp-linh', names: ['linh', 'le tan'], keywords: ['le tan', 'don tiep', 'sanh chinh', 'showroom'] },
-    { id: 'emp-minh', names: ['minh', 'cong nghe thong tin'], keywords: ['may chu', 'bao mat', 'ha tang', 'cntt'] },
-    { id: 'emp-trang', names: ['trang'], keywords: ['ma vin', 'so vin', 'bai xe'] }
+    { id: 'emp-chairman', names: ['nguyen anh tuan', 'chu tich'], keywords: ['chien luoc tap doan', 'ke hoach kinh doanh', 'dinh huong', 'toan tap doan', 'tong the', 'muc tieu'] },
+    { id: 'emp-vice-chairman', names: ['do chi hieu', 'chi hieu', 'pho chu tich'], keywords: ['pho chu tich', 'doi tac', 'dieu hanh khoi', 'van hanh lien phong ban'] },
+    { id: 'emp-04', names: ['tran van thanh', 'rd'], keywords: ['nghien cuu', 'pin the ran', 'r&d', '800v'] },
+    { id: 'emp-05', names: ['doan long an', 'thiet ke'], keywords: ['thiet ke', 'kieu dang', 'concept'] },
+    { id: 'emp-07', names: ['pham minh duy', 'san xuat'], keywords: ['san xuat', 'nha may', 'day chuyen', 'lap rap'] },
+    { id: 'emp-08', names: ['nguyen xuan quang', 'chat luong', 'qc'], keywords: ['chat luong', 'kiem dinh', 'qc', 'bms'] },
+    { id: 'emp-09', names: ['nguyen van duc', 'kho van'], keywords: ['kho xe', 'ton kho', 'vat tu', 'logistics', 'xuat xuong'] },
+    { id: 'emp-10', names: ['du quoc viet', 'kinh doanh'], keywords: ['doanh so', 'ban hang', 'chot don', 'don hang', 'doanh thu', 'showroom', 'bao gia'] },
+    { id: 'emp-11', names: ['mai danh duc', 'marketing'], keywords: ['marketing', 'quang cao', 'chien dich', 'noi dung', 'truyen thong'] },
+    { id: 'emp-12', names: ['tai chinh', 'ke toan'], keywords: ['ke toan', 'tai chinh', 'chi phi', 'ngan sach', 'hoa don', 'loi nhuan'] },
+    { id: 'emp-13', names: ['phan ba dinh', 'nhan su'], keywords: ['nhan su', 'hieu suat nhan vien', 'kpi', 'danh gia nhan vien', 'tuyen dung'] },
+    { id: 'emp-14', names: ['nguyen duc kien', 'cntt'], keywords: ['may chu', 'bao mat', 'ha tang', 'cntt', 'phan mem'] },
+    { id: 'emp-15', names: ['hoang nhat anh', 'cham soc'], keywords: ['cham soc khach hang', 'bao hanh', 'hau mai', 'cskh'] }
   ];
 
-  // Also allow matching any custom user-added employee by name
   const allEmps = db.prepare('SELECT id, name FROM Employees').all();
+  const validIds = new Set(allEmps.map((e) => e.id));
   const selected = new Set();
 
   for (const e of allEmps) {
@@ -259,27 +258,27 @@ export function analyzeCommandAndSelectAssignees(promptText) {
   }
 
   for (const r of rules) {
-    if (r.names.some((n) => new RegExp(`\\b${n}\\b`, 'i').test(norm))) {
+    if (validIds.has(r.id) && r.names.some((n) => new RegExp(`\\b${n}\\b`, 'i').test(norm))) {
       selected.add(r.id);
     }
   }
 
   for (const r of rules) {
-    if (r.keywords.some((kw) => norm.includes(kw))) {
+    if (validIds.has(r.id) && r.keywords.some((kw) => norm.includes(kw))) {
       selected.add(r.id);
     }
   }
 
   if (selected.size === 0) {
-    selected.add('emp-duy');
-    selected.add('emp-chihieu');
+    if (validIds.has('emp-vice-chairman')) selected.add('emp-vice-chairman');
+    if (validIds.has('emp-10')) selected.add('emp-10');
   }
 
   return Array.from(selected);
 }
 
 /**
- * Full 9-step orchestration workflow led by Giám đốc Anh Tuấn.
+ * Full 9-step orchestration workflow under Chủ tịch Nguyễn Anh Tuấn.
  */
 export function orchestrateVietnameseCommand(promptText) {
   const now = new Date().toISOString();
@@ -298,7 +297,7 @@ export function orchestrateVietnameseCommand(promptText) {
 
   const insertTask = db.prepare(`
     INSERT INTO Tasks (id, parentTaskId, title, description, assignedBy, assigneeId, departmentId, skillUsed, priority, status, progress, resultSummary, resultData, createdAt, updatedAt, completedAt)
-    VALUES (?, ?, ?, ?, 'Anh Tuấn – Giám đốc điều hành AI', ?, ?, ?, 'high', 'pending', 10, NULL, NULL, ?, ?, NULL)
+    VALUES (?, ?, ?, ?, 'Chủ tịch Nguyễn Anh Tuấn', ?, ?, ?, 'high', 'pending', 10, NULL, NULL, ?, ?, NULL)
   `);
   const insertHist = db.prepare(`
     INSERT INTO TaskHistory (taskId, employeeId, action, detail, progress, createdAt)
@@ -320,22 +319,22 @@ export function orchestrateVietnameseCommand(promptText) {
       : `[Phối hợp] ${emp.name}: ${promptText.trim()}`;
 
     insertTask.run(taskId, parentTaskId, title, promptText.trim(), empId, emp.departmentId, skillLabel, now, now);
-    insertHist.run(taskId, 'emp-duy', 'Anh Tuấn phân tích & giao việc', `Giám đốc Anh Tuấn xác định ${emp.name} (${emp.role}) phụ trách với kỹ năng ${skillLabel}.`, 10, now);
+    insertHist.run(taskId, 'emp-chairman', 'Chủ tịch phân tích & giao việc', `Chủ tịch Nguyễn Anh Tuấn giao cho ${emp.name} (${emp.role}) phụ trách với kỹ năng ${skillLabel}.`, 10, now);
     updateEmp.run(title, empId);
     createdTasks.push({ taskId, empId, empName: emp.name, role: emp.role, departmentId: emp.departmentId, skillLabel, title });
   }
 
   const assignedNames = createdTasks.map((t) => `${t.empName} (${t.role})`).join(', ');
-  const dispatchMsg = `Giám đốc Anh Tuấn đã tiếp nhận yêu cầu: "${promptText}". Sau khi phân tích nghiệp vụ, tôi đã tách thành ${createdTasks.length} nhiệm vụ và giao cho: ${assignedNames}. Các nhân viên đang xử lý dữ liệu trực tiếp.`;
+  const dispatchMsg = `Chủ tịch Nguyễn Anh Tuấn đã tiếp nhận yêu cầu: "${promptText}". Hệ thống đã phân bổ ${createdTasks.length} nhiệm vụ tới: ${assignedNames}. Các bộ phận đang xử lý dữ liệu trực tiếp.`;
 
   db.prepare(`
     INSERT INTO ChatMessages (channel, employeeId, sender, message, metadataJson, createdAt)
-    VALUES ('central', 'emp-duy', 'Anh Tuấn – Giám đốc điều hành AI', ?, ?, ?)
+    VALUES ('central', 'emp-chairman', 'Chủ tịch Nguyễn Anh Tuấn', ?, ?, ?)
   `).run(dispatchMsg, JSON.stringify({ role: 'assistant', phase: 'dispatch', taskIds: createdTasks.map((t) => t.taskId) }), now);
 
   db.prepare(`
     INSERT INTO ActivityLogs (actor, action, targetType, targetId, detail, createdAt)
-    VALUES ('Anh Tuấn – Giám đốc điều hành AI', 'Phân công nhiệm vụ AI', 'Task', ?, ?, ?)
+    VALUES ('Chủ tịch Nguyễn Anh Tuấn', 'Phân công nhiệm vụ AI', 'Task', ?, ?, ?)
   `).run(createdTasks[0]?.taskId || null, dispatchMsg, now);
 
   scheduleTaskExecution(createdTasks, promptText);
@@ -394,15 +393,15 @@ function scheduleTaskExecution(createdTasks, promptText) {
       summaries.push(`• ${t.empName} (${t.role}): ${outcome.summary}`);
     }
 
-    const finalMsg = `Báo cáo tổng hợp từ Giám đốc Anh Tuấn cho yêu cầu "${promptText}":\n\n${summaries.join('\n\n')}`;
+    const finalMsg = `Báo cáo tổng hợp gửi Chủ tịch Nguyễn Anh Tuấn cho yêu cầu "${promptText}":\n\n${summaries.join('\n\n')}`;
     db.prepare(`
       INSERT INTO ChatMessages (channel, employeeId, sender, message, metadataJson, createdAt)
-      VALUES ('central', 'emp-duy', 'Anh Tuấn – Giám đốc điều hành AI', ?, ?, ?)
+      VALUES ('central', 'emp-chairman', 'Chủ tịch Nguyễn Anh Tuấn', ?, ?, ?)
     `).run(finalMsg, JSON.stringify({ role: 'assistant', phase: 'completed', taskIds: createdTasks.map((t) => t.taskId) }), ts);
 
     db.prepare(`
       INSERT INTO Notifications (level, title, message, source, isRead, createdAt)
-      VALUES ('success', 'Hoàn thành nhiệm vụ AI', ?, 'Trung tâm Điều hành (Anh Tuấn)', 0, ?)
+      VALUES ('success', 'Hoàn thành nhiệm vụ AI', ?, 'Trung tâm Điều hành – Chủ tịch Nguyễn Anh Tuấn', 0, ?)
     `).run(`Đã hoàn tất ${createdTasks.length} nhiệm vụ cho yêu cầu: "${promptText}"`, ts);
 
     db.prepare(`

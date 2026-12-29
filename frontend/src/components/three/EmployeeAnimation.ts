@@ -4,6 +4,7 @@ export type HumanPoseMode =
   | 'idle'
   | 'walking'
   | 'sitting'
+  | 'seated_typing'
   | 'typing'
   | 'meeting'
   | 'listening'
@@ -62,6 +63,30 @@ export function applyHumanPose(refs: HumanRigRefs, mode: HumanPoseMode, t: numbe
       torso.rotation.x = damp(torso.rotation.x, 0.04, 0.15);
     }
     if (head) head.rotation.x = damp(head.rotation.x, 0.0, 0.15);
+    return;
+  }
+
+  if (mode === 'seated_typing') {
+    // Properly seated on swivel chair facing desk (+Z) with knees bent cleanly under desktop and typing hands!
+    if (leftLeg) leftLeg.rotation.x = damp(leftLeg.rotation.x, -Math.PI / 2 + 0.08);
+    if (rightLeg) rightLeg.rotation.x = damp(rightLeg.rotation.x, -Math.PI / 2 + 0.08);
+    if (leftShin) leftShin.rotation.x = damp(leftShin.rotation.x, Math.PI / 2 - 0.1);
+    if (rightShin) rightShin.rotation.x = damp(rightShin.rotation.x, Math.PI / 2 - 0.1);
+
+    if (torso) {
+      torso.position.y = damp(torso.position.y, 0.71);
+      torso.rotation.x = damp(torso.rotation.x, 0.07);
+    }
+
+    if (leftArm) leftArm.rotation.x = damp(leftArm.rotation.x, -0.78 + Math.sin(t * 7.8) * 0.06);
+    if (rightArm) rightArm.rotation.x = damp(rightArm.rotation.x, -0.74 + Math.cos(t * 8.4) * 0.05);
+    if (leftForearm) leftForearm.rotation.x = damp(leftForearm.rotation.x, -0.58 + Math.sin(t * 9.5) * 0.05);
+    if (rightForearm) rightForearm.rotation.x = damp(rightForearm.rotation.x, -0.56 + Math.cos(t * 7.2) * 0.04);
+
+    if (head) {
+      head.rotation.x = damp(head.rotation.x, 0.08 + Math.sin(t * 1.2) * 0.03);
+      head.rotation.y = damp(head.rotation.y, Math.sin(t * 0.65) * 0.14);
+    }
     return;
   }
 

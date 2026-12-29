@@ -38,7 +38,30 @@ export interface Employee {
   posX: number;
   posY: number;
   posZ: number;
+  staffCategory?: 'leadership' | 'employee';
+  accessRole?: 'chairman' | 'vice_chairman' | 'employee';
   skills: EmployeeSkill[];
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+  title: string;
+  employeeId: string | null;
+  roleCode: 'chairman' | 'vice_chairman' | 'employee';
+  roleLabel: string;
+  scopeDescription: string;
+  permissions: string[];
+  isActive: boolean;
+}
+
+export interface LeadershipSummary {
+  chairman: Employee | null;
+  viceChairman: Employee | null;
+  staffCount: number;
+  leadershipCount: number;
+  totalPersonnel: number;
 }
 
 export interface Room {
@@ -254,8 +277,11 @@ export interface DashboardData {
     autoExecuteTasks: number;
     simulationSpeed: string;
   };
+  leadership?: LeadershipSummary;
   kpis: {
     totalEmployees: number;
+    totalLeadership?: number;
+    totalPersonnel?: number;
     onlineEmployees: number;
     workingEmployees: number;
     totalDepartments: number;
@@ -297,17 +323,220 @@ export interface DashboardData {
 export type NavTab =
   | 'overview'
   | 'office3d'
+  | 'vip-journey'
   | 'employees'
   | 'departments'
   | 'ai-dispatch'
   | 'tasks'
   | 'cars'
+  | 'rd'
+  | 'production'
+  | 'qc'
+  | 'components'
+  | 'warranty'
   | 'inventory'
   | 'customers'
   | 'marketing'
   | 'reports'
   | 'logs'
   | 'settings';
+
+export type VipJourneyStage =
+  | 'idle'
+  | 'arriving'
+  | 'greeting'
+  | 'consulting'
+  | 'selecting_car'
+  | 'walking_to_desk'
+  | 'drinking_and_drafting'
+  | 'signing_contract'
+  | 'payment'
+  | 'preparing_delivery'
+  | 'ceremony_fireworks'
+  | 'receiving_car'
+  | 'driving_away'
+  | 'completed';
+
+export type VipCameraMode =
+  | 'auto'
+  | 'overview'
+  | 'follow_vip'
+  | 'follow_car'
+  | 'cinematic'
+  | 'paused';
+
+export type VipBirthdayPhase =
+  | 'inactive'
+  | 'entrance'
+  | 'cake_bring'
+  | 'cake_blow'
+  | 'chairman_speech'
+  | 'special_gift'
+  | 'mu_tribute'
+  | 'party_finale';
+
+export type VipBirthdayEffectLevel = 'high' | 'balanced' | 'light';
+
+export type VipBirthdayMusicMood =
+  | 'off'
+  | 'party'
+  | 'gentle'
+  | 'upbeat_celebration'
+  | 'stadium_anthem';
+
+export interface VipJourneyRecord {
+  id: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  salesEmployeeId: string;
+  carId: string | null;
+  carModel: string | null;
+  carVariant: string | null;
+  carColor: string | null;
+  carHexColor: string | null;
+  carPriceVnd: number;
+  stage: VipJourneyStage;
+  paused: number;
+  contractId: string | null;
+  orderId: string | null;
+  paymentMethod: string | null;
+  amountPaidVnd: number;
+  remainingVnd: number;
+  statusLabel: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VipContractRecord {
+  id: string;
+  contractCode: string;
+  journeyId: string;
+  customerId: string;
+  customerName: string;
+  salesEmployeeId: string;
+  salesEmployeeName: string;
+  carId: string;
+  carModel: string;
+  carVariant: string;
+  carColor: string;
+  carHexColor: string;
+  vinCode: string;
+  priceVnd: number;
+  paymentMethod: string;
+  amountPaidVnd: number;
+  remainingVnd: number;
+  termsText: string;
+  status: 'draft' | 'signed' | 'paid' | 'delivered' | 'cancelled';
+  signedAt: string | null;
+  paidAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VipAvailableCar extends Car {
+  availableQty: number;
+}
+
+export interface VipJourneyStateResponse {
+  journey: VipJourneyRecord;
+  salesEmployee: Employee | null;
+  chairman: { id: string; name: string; role: string; roomId: string } | null;
+  availableCars: VipAvailableCar[];
+  contract: VipContractRecord | null;
+  contractHistory: VipContractRecord[];
+  logs: Array<{ id: number; journeyId: string; stage: string; actor: string; message: string; createdAt: string }>;
+  stages: Array<{ index: number; key: VipJourneyStage; label: string }>;
+}
+
+export interface ChairmanProfile {
+  id: number;
+  fullName: string;
+  title: string;
+  groupName: string;
+  brandName: string;
+  slogan: string;
+  officeFloor: number;
+  bio: string;
+  updatedAt: string;
+}
+
+export interface RdProject {
+  id: string;
+  code: string;
+  name: string;
+  targetModel: string;
+  phase: string;
+  leadEmployeeId: string;
+  leadName?: string;
+  budgetVnd: number;
+  progress: number;
+  status: string;
+  summary: string;
+  updatedAt: string;
+}
+
+export interface ProductionOrder {
+  id: string;
+  orderCode: string;
+  modelName: string;
+  color: string;
+  quantity: number;
+  lineName: string;
+  stage: string;
+  progress: number;
+  status: string;
+  supervisorId: string;
+  supervisorName?: string;
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface QualityCheck {
+  id: string;
+  checkCode: string;
+  modelName: string;
+  vin: string;
+  inspectorId: string;
+  inspectorName?: string;
+  batteryOk: number;
+  powertrainOk: number;
+  safetyOk: number;
+  score: number;
+  status: string;
+  note: string;
+  checkedAt: string;
+}
+
+export interface ComponentItem {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  quantity: number;
+  minStock: number;
+  unitPriceVnd: number;
+  supplier: string;
+  warehouseZone: string;
+  updatedAt: string;
+}
+
+export interface EvWarranty {
+  id: string;
+  claimCode: string;
+  customerName: string;
+  modelName: string;
+  vin: string;
+  warrantyType: string;
+  issue: string;
+  assignedEmployeeId: string;
+  assignedName?: string;
+  status: string;
+  expiryDate: string;
+  updatedAt: string;
+}
 
 export interface MeetingParticipant {
   id: number;
@@ -483,7 +712,7 @@ export interface VoiceCommandResponse {
   navigateTo?: NavTab;
   openModal?: 'garage' | 'meeting';
   openRoomId?: string;
-  cameraPreset?: 'overview' | 'cinematic' | 'building' | 'showroom' | 'garage' | 'street' | 'free';
+  cameraPreset?: 'overview' | 'citywide' | 'cinematic' | 'building' | 'showroom' | 'factory' | 'garage' | 'street' | 'free';
   carId?: string;
   engine: string;
 }

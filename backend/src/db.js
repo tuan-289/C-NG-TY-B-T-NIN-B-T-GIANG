@@ -374,5 +374,122 @@ export function initSchema() {
       notes TEXT NOT NULL DEFAULT '',
       createdAt TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS ChairmanProfile (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      fullName TEXT NOT NULL,
+      title TEXT NOT NULL,
+      groupName TEXT NOT NULL,
+      brandName TEXT NOT NULL,
+      slogan TEXT NOT NULL,
+      officeFloor INTEGER NOT NULL DEFAULT 12,
+      bio TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS RdProjects (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      targetModel TEXT NOT NULL,
+      phase TEXT NOT NULL,
+      leadEmployeeId TEXT,
+      budgetVnd INTEGER NOT NULL DEFAULT 0,
+      progress INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'Đang nghiên cứu',
+      summary TEXT NOT NULL DEFAULT '',
+      updatedAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS ProductionOrders (
+      id TEXT PRIMARY KEY,
+      orderCode TEXT NOT NULL UNIQUE,
+      carId TEXT,
+      modelName TEXT NOT NULL,
+      color TEXT NOT NULL,
+      quantity INTEGER NOT NULL DEFAULT 1,
+      lineName TEXT NOT NULL,
+      stage TEXT NOT NULL DEFAULT 'Lắp ráp thân xe',
+      progress INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'Đang sản xuất',
+      supervisorId TEXT,
+      updatedAt TEXT NOT NULL,
+      createdAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS QualityChecks (
+      id TEXT PRIMARY KEY,
+      checkCode TEXT NOT NULL UNIQUE,
+      productionOrderId TEXT,
+      modelName TEXT NOT NULL,
+      vin TEXT NOT NULL,
+      inspectorId TEXT,
+      batteryOk INTEGER NOT NULL DEFAULT 1,
+      powertrainOk INTEGER NOT NULL DEFAULT 1,
+      safetyOk INTEGER NOT NULL DEFAULT 1,
+      score REAL NOT NULL DEFAULT 98,
+      status TEXT NOT NULL DEFAULT 'Đạt chuẩn',
+      note TEXT NOT NULL DEFAULT '',
+      checkedAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS Components (
+      id TEXT PRIMARY KEY,
+      sku TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      quantity INTEGER NOT NULL DEFAULT 0,
+      minStock INTEGER NOT NULL DEFAULT 20,
+      unitPriceVnd INTEGER NOT NULL DEFAULT 0,
+      supplier TEXT NOT NULL DEFAULT '',
+      warehouseZone TEXT NOT NULL DEFAULT 'Kho Linh Kiện A',
+      updatedAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS EvWarranties (
+      id TEXT PRIMARY KEY,
+      claimCode TEXT NOT NULL UNIQUE,
+      customerName TEXT NOT NULL,
+      modelName TEXT NOT NULL,
+      vin TEXT NOT NULL,
+      warrantyType TEXT NOT NULL,
+      issue TEXT NOT NULL,
+      assignedEmployeeId TEXT,
+      status TEXT NOT NULL DEFAULT 'Đang xử lý',
+      expiryDate TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS Users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      passwordHash TEXT NOT NULL,
+      displayName TEXT NOT NULL,
+      title TEXT NOT NULL,
+      employeeId TEXT,
+      roleCode TEXT NOT NULL DEFAULT 'employee',
+      roleLabel TEXT NOT NULL DEFAULT 'Nhân viên',
+      scopeDescription TEXT NOT NULL DEFAULT '',
+      permissionsJson TEXT NOT NULL DEFAULT '[]',
+      isActive INTEGER NOT NULL DEFAULT 1,
+      updatedAt TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS AuthSessions (
+      token TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      createdAt TEXT NOT NULL,
+      expiresAt TEXT NOT NULL,
+      FOREIGN KEY (userId) REFERENCES Users(id) ON DELETE CASCADE
+    );
   `);
+
+  // Safe idempotent column upgrades on Employees for role separation (leadership vs 41 employees)
+  const empCols = db.prepare('PRAGMA table_info(Employees)').all().map((c) => c.name);
+  if (!empCols.includes('staffCategory')) {
+    db.exec("ALTER TABLE Employees ADD COLUMN staffCategory TEXT NOT NULL DEFAULT 'employee';");
+  }
+  if (!empCols.includes('accessRole')) {
+    db.exec("ALTER TABLE Employees ADD COLUMN accessRole TEXT NOT NULL DEFAULT 'employee';");
+  }
 }

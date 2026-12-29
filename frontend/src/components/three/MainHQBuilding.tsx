@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -11,177 +11,161 @@ import {
   HQ_WIDTH,
   TOTAL_FLOORS
 } from './campusLayout';
+import { ATLogo3D } from './ATLogo3D';
+import { CarModel3D, ProceduralCarVariant } from './CarModel3D';
+import { getBillboardTexture, getMarbleFloorTexture } from './proceduralTextures';
 
 interface MainHQBuildingProps {
   activeFloor: number | null;
   facadeVisible: boolean;
   night: boolean;
   sunset: boolean;
+  onSelectShowroom?: () => void;
 }
 
-const BalconyPlant: React.FC<{ position: [number, number, number]; scale?: number }> = ({
+// === SHARED LIGHTWEIGHT GPU BUFFERS FOR 12 FLOORS (smooth FPS!) ===
+const _panelGeo = new THREE.PlaneGeometry(4.4, 2.0);
+const _panelMat = new THREE.MeshBasicMaterial({ color: '#FFF7E8', toneMapped: false });
+const _execPanelMat = new THREE.MeshBasicMaterial({ color: '#FFECC2', toneMapped: false });
+const _coolPanelMat = new THREE.MeshBasicMaterial({ color: '#EEF8FF', toneMapped: false });
+const _linearMat = new THREE.MeshBasicMaterial({ color: '#FFF4DC', toneMapped: false });
+const _coneGeo = new THREE.ConeGeometry(2.1, 3.9, 10, 1, true);
+const _coneMat = new THREE.MeshBasicMaterial({
+  color: '#FFF6E0',
+  transparent: true,
+  opacity: 0.06,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending
+});
+
+const PANEL_XS = [-15.2, -7.6, 0, 7.6, 15.2];
+const PANEL_ZS = [-5.5, 4.5];
+
+// Integrated Floor 2 EV Showroom: ALL 5 Pure BEV AT Models on circular plinths!
+const SHOWROOM_EV_BAY: Array<{
+  name: string;
+  spec: string;
+  x: number;
+  z: number;
+  rotY: number;
+  color: string;
+  variant: ProceduralCarVariant;
+}> = [
+  { name: 'AT S1 · Sedan', spec: '660 km · 480 HP', x: -15.0, z: 3.5, rotY: 0.25, color: '#090D14', variant: 'sedan' },
+  { name: 'AT X1 · SUV', spec: '620 km · 536 HP', x: -7.6, z: 3.5, rotY: 0.14, color: '#F8FAFC', variant: 'suv' },
+  { name: 'AT R1 · Supercar', spec: '540 km · 885 HP', x: 0.0, z: 4.5, rotY: 0.0, color: '#00B4D8', variant: 'coupe' },
+  { name: 'AT M1 · MPV 7S', spec: '580 km · 410 HP', x: 7.6, z: 3.5, rotY: -0.14, color: '#CBD5E1', variant: 'mpv' },
+  { name: 'AT T1 · Pickup', spec: '610 km · 650 HP', x: 15.0, z: 3.5, rotY: -0.25, color: '#1E293B', variant: 'pickup' },
+  // Back luxury color showcase row
+  { name: 'AT S1 · Silver', spec: 'Executive AWD', x: -12.0, z: -5.2, rotY: 0.18, color: '#CBD5E1', variant: 'sedan' },
+  { name: 'AT X1 · Champagne', spec: 'Flagship AWD', x: -4.0, z: -5.2, rotY: 0.08, color: '#D4AF37', variant: 'suv' },
+  { name: 'AT R1 · Carbon', spec: '940 HP Track', x: 4.0, z: -5.2, rotY: -0.08, color: '#090D14', variant: 'coupe' },
+  { name: 'AT T1 · Ocean', spec: 'V2L 9.6 kW', x: 12.0, z: -5.2, rotY: -0.18, color: '#0369A1', variant: 'pickup' }
+];
+
+const SkyPlanter: React.FC<{ position: [number, number, number]; scale?: number }> = ({
   position,
   scale = 1
 }) => (
   <group position={position} scale={scale}>
-    <mesh position={[0, 0.24, 0]} castShadow>
-      <boxGeometry args={[0.7, 0.48, 0.7]} />
-      <meshStandardMaterial color="#1E293B" roughness={0.55} metalness={0.25} />
+    <mesh position={[0, 0.24, 0]}>
+      <boxGeometry args={[0.75, 0.48, 0.75]} />
+      <meshStandardMaterial color="#334155" roughness={0.45} metalness={0.3} />
     </mesh>
-    <mesh position={[0, 0.92, 0]} castShadow>
-      <dodecahedronGeometry args={[0.42, 1]} />
-      <meshStandardMaterial color="#15803D" roughness={0.82} />
-    </mesh>
-    <mesh position={[0.22, 0.82, 0.14]} castShadow>
-      <dodecahedronGeometry args={[0.26, 0]} />
-      <meshStandardMaterial color="#22C55E" roughness={0.85} />
+    <mesh position={[0, 0.96, 0]}>
+      <dodecahedronGeometry args={[0.45, 0]} />
+      <meshStandardMaterial color="#15803D" roughness={0.85} />
     </mesh>
   </group>
 );
 
-/**
- * Furnished modern executive interior for Upper Tower Floors 5–10
- * so looking through the crystal curtain walls reveals active offices everywhere!
- */
-const UpperFloorInterior: React.FC<{ floor: number; accent: string; led: string; night: boolean }> = ({
-  floor,
-  accent,
-  led,
-  night
-}) => {
-  const isLounge = floor === 10;
-  const isExec = floor >= 8;
-
-  return (
-    <group position={[0, 0.1, 0]}>
-      {/* Warm luxury floor carpet / stone */}
-      <mesh position={[0, 0.02, 0]} receiveShadow>
-        <boxGeometry args={[HQ_WIDTH - 1.2, 0.06, HQ_DEPTH - 1.2]} />
-        <meshStandardMaterial
-          color={isLounge ? '#0F172A' : isExec ? '#1E293B' : '#162436'}
-          roughness={0.45}
-          metalness={0.2}
-        />
+const OfficeDeskCluster: React.FC<{
+  x: number;
+  z: number;
+  deskColor?: string;
+  accent?: string;
+}> = ({ x, z, deskColor = '#F1F5F9', accent = '#00D4FF' }) => (
+  <group position={[x, 0.1, z]}>
+    <mesh position={[0, 0.72, 0]}>
+      <boxGeometry args={[3.4, 0.08, 1.35]} />
+      <meshStandardMaterial color={deskColor} roughness={0.28} />
+    </mesh>
+    <mesh position={[-1.4, 0.36, 0]}>
+      <boxGeometry args={[0.1, 0.72, 1.1]} />
+      <meshStandardMaterial color="#334155" metalness={0.6} />
+    </mesh>
+    <mesh position={[1.4, 0.36, 0]}>
+      <boxGeometry args={[0.1, 0.72, 1.1]} />
+      <meshStandardMaterial color="#334155" metalness={0.6} />
+    </mesh>
+    {[-0.85, 0.85].map((mx) => (
+      <mesh key={mx} position={[mx, 1.04, -0.2]}>
+        <boxGeometry args={[0.92, 0.42, 0.04]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.2} />
       </mesh>
-      {isLounge ? (
-        // Floor 10 Sky Lounge bar & sofas overlooking Manhattan
-        <group>
-          <mesh position={[0, 0.65, -4.5]} castShadow>
-            <boxGeometry args={[12, 1.15, 1.4]} />
-            <meshStandardMaterial color="#0B1730" roughness={0.25} metalness={0.5} />
-          </mesh>
-          <mesh position={[0, 1.25, -4.5]}>
-            <boxGeometry args={[12.2, 0.08, 1.55]} />
-            <meshStandardMaterial color="#22D3EE" emissive="#22D3EE" emissiveIntensity={night ? 2.2 : 1.0} />
-          </mesh>
-          {[-10, -3.5, 3.5, 10].map((sx) => (
-            <group key={sx} position={[sx, 0, 3.2]}>
-              <mesh position={[0, 0.42, 0]} castShadow>
-                <boxGeometry args={[3.4, 0.56, 1.0]} />
-                <meshStandardMaterial color="#0F766E" roughness={0.7} />
-              </mesh>
-              <mesh position={[0, 0.34, 1.2]}>
-                <boxGeometry args={[1.6, 0.36, 0.8]} />
-                <meshStandardMaterial color="#D4AF37" metalness={0.85} roughness={0.2} />
-              </mesh>
-            </group>
-          ))}
-        </group>
-      ) : (
-        // Workstations & glass conference cluster on Floors 5–9
-        <group>
-          {[-11.5, -5.8, 0, 5.8, 11.5].map((dx) => (
-            <group key={dx} position={[dx, 0, 1.8]}>
-              <mesh position={[0, 0.72, 0]} castShadow>
-                <boxGeometry args={[2.8, 0.09, 1.2]} />
-                <meshStandardMaterial color={isExec ? '#5C3A21' : '#E2E8F0'} roughness={0.3} />
-              </mesh>
-              <mesh position={[0, 1.04, -0.25]}>
-                <boxGeometry args={[1.4, 0.5, 0.05]} />
-                <meshStandardMaterial color={led} emissive={led} emissiveIntensity={night ? 1.8 : 0.7} />
-              </mesh>
-              <mesh position={[0, 0.44, 0.9]}>
-                <boxGeometry args={[0.6, 0.78, 0.6]} />
-                <meshStandardMaterial color="#0F172A" />
-              </mesh>
-            </group>
-          ))}
-          {/* Back executive conference wall screen */}
-          <mesh position={[0, 2.2, -HQ_DEPTH / 2 + 0.42]}>
-            <planeGeometry args={[10.5, 2.4]} />
-            <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={night ? 1.2 : 0.45} />
-          </mesh>
-        </group>
-      )}
-    </group>
-  );
-};
+    ))}
+    {[-0.85, 0.85].map((cx) => (
+      <mesh key={`ch-${cx}`} position={[cx, 0.45, 0.92]}>
+        <boxGeometry args={[0.56, 0.78, 0.56]} />
+        <meshStandardMaterial color="#1E293B" roughness={0.55} />
+      </mesh>
+    ))}
+  </group>
+);
 
-const GlassElevatorTower: React.FC<{ visibleTop: number; night: boolean }> = ({
+/**
+ * Rear panoramic glass elevator rising all 12 floors.
+ */
+const PanoramicElevator: React.FC<{ visibleTop: number; night: boolean }> = ({
   visibleTop,
   night
 }) => {
   const cabinRef = useRef<THREE.Group>(null);
-  const maxTravel = Math.max(0.2, visibleTop - 3.6);
+  const maxTravel = Math.max(0.2, visibleTop - 3.8);
 
   useFrame(({ clock }) => {
-    if (!cabinRef.current) return;
-    if (visibleTop <= 4.7) {
-      cabinRef.current.position.y = 1.6;
-      return;
-    }
-    const wave = (Math.sin(clock.elapsedTime * 0.34) + 1) * 0.5;
-    cabinRef.current.position.y = 1.45 + wave * maxTravel;
+    if (!cabinRef.current || document.hidden) return;
+    const wave = (Math.sin(clock.elapsedTime * 0.25) + 1) * 0.5;
+    cabinRef.current.position.y = 1.6 + wave * maxTravel;
   });
 
-  const shaftZ = -HQ_DEPTH / 2 - 1.4;
-  const shaftW = 5.4;
-  const shaftD = 2.6;
-
+  const shaftZ = -HQ_DEPTH / 2 - 1.6;
   return (
     <group position={[0, 0, shaftZ]}>
-      {[-shaftW / 2, shaftW / 2].map((x) =>
-        [-shaftD / 2, shaftD / 2].map((z) => (
-          <mesh key={`${x}-${z}`} position={[x, visibleTop / 2, z]} castShadow>
-            <boxGeometry args={[0.3, visibleTop, 0.3]} />
-            <meshStandardMaterial color="#07111F" metalness={0.88} roughness={0.18} />
+      {[-3.2, 3.2].map((x) =>
+        [-1.4, 1.4].map((z) => (
+          <mesh key={`${x}-${z}`} position={[x, visibleTop / 2, z]}>
+            <boxGeometry args={[0.32, visibleTop, 0.32]} />
+            <meshStandardMaterial color="#24354C" metalness={0.82} roughness={0.2} />
           </mesh>
         ))
       )}
-      <mesh position={[0, visibleTop / 2, -shaftD / 2]} renderOrder={5}>
-        <planeGeometry args={[shaftW - 0.1, visibleTop]} />
+      <mesh position={[0, visibleTop / 2, -1.4]} renderOrder={5}>
+        <planeGeometry args={[6.2, visibleTop]} />
         <meshPhysicalMaterial
-          color="#22D3EE"
+          color="#BAE6FD"
           transparent
-          opacity={0.16}
-          roughness={0.05}
-          clearcoat={1}
+          opacity={night ? 0.14 : 0.15}
+          roughness={0.04}
           depthWrite={false}
           side={THREE.DoubleSide}
         />
       </mesh>
-      {[-shaftW / 2 + 0.08, shaftW / 2 - 0.08].map((x) => (
-        <mesh key={x} position={[x, visibleTop / 2, -shaftD / 2 - 0.06]}>
-          <boxGeometry args={[0.1, visibleTop, 0.08]} />
-          <meshStandardMaterial
-            color="#22D3EE"
-            emissive="#22D3EE"
-            emissiveIntensity={night ? 3.0 : 1.1}
-          />
+      {[-3.1, 3.1].map((x) => (
+        <mesh key={x} position={[x, visibleTop / 2, -1.46]}>
+          <boxGeometry args={[0.12, visibleTop, 0.1]} />
+          <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={night ? 3.2 : 1.0} />
         </mesh>
       ))}
-      <group ref={cabinRef} position={[0, 1.5, 0]}>
-        <mesh castShadow>
-          <boxGeometry args={[3.4, 2.75, 1.85]} />
-          <meshPhysicalMaterial color="#0B1730" metalness={0.78} roughness={0.2} />
+      <group ref={cabinRef} position={[0, 2.0, 0]}>
+        <mesh>
+          <boxGeometry args={[4.4, 2.9, 2.1]} />
+          <meshStandardMaterial color="#1E293B" emissive={night ? '#FFF3D6' : '#000000'} emissiveIntensity={night ? 0.4 : 0} metalness={0.7} />
         </mesh>
-        <mesh position={[0, 0.1, -0.94]}>
-          <planeGeometry args={[2.9, 1.8]} />
-          <meshStandardMaterial color="#FEF3C7" emissive="#FBBF24" emissiveIntensity={night ? 2.6 : 1.2} />
-        </mesh>
-        <mesh position={[0, 1.42, 0]}>
-          <boxGeometry args={[3.5, 0.14, 1.95]} />
-          <meshStandardMaterial color="#22D3EE" emissive="#22D3EE" emissiveIntensity={2.0} />
+        <mesh position={[0, 0.1, -1.07]}>
+          <planeGeometry args={[3.8, 2.0]} />
+          <meshStandardMaterial color="#FFFBEB" emissive="#FDE68A" emissiveIntensity={night ? 2.6 : 1.2} />
         </mesh>
       </group>
     </group>
@@ -192,208 +176,393 @@ export const MainHQBuilding: React.FC<MainHQBuildingProps> = ({
   activeFloor,
   facadeVisible,
   night,
-  sunset
+  sunset,
+  onSelectShowroom
 }) => {
+  const lightMarble = useMemo(() => getMarbleFloorTexture('light'), []);
+  const lobbyBanner = useMemo(
+    () =>
+      getBillboardTexture(
+        'NGUYỄN ANH TUẤN MOTORS',
+        'DRIVE THE FUTURE · AT S1 · X1 · R1 · M1 · T1',
+        '#090D14',
+        '#0C3558',
+        '#38E8FF'
+      ),
+    []
+  );
+  const cmdTex = useMemo(
+    () =>
+      getBillboardTexture(
+        'HỘI ĐỒNG TẬP ĐOÀN',
+        'CHỦ TỊCH NGUYỄN ANH TUẤN · 41 NHÂN SỰ',
+        '#090D14',
+        '#172554',
+        '#FDE68A'
+      ),
+    []
+  );
+
   const allFloors = Array.from({ length: TOTAL_FLOORS }, (_, i) => i + 1);
   const floorsToRender = activeFloor ? [activeFloor] : allFloors;
   const visibleTop = activeFloor ? activeFloor * FLOOR_HEIGHT : HQ_HEIGHT;
-  const glassOpacity = night ? 0.19 : sunset ? 0.15 : 0.12;
-  const glassTint = night ? '#22D3EE' : sunset ? '#BAE6FD' : '#7DD3FC';
+  const glassOpacity = night ? 0.10 : sunset ? 0.10 : 0.08;
 
   return (
-    <group position={HQ_CENTER} name="main-hq-building">
-      {/* Grand granite Manhattan podium plinth */}
-      <mesh position={[0, -0.06, 0.8]} receiveShadow castShadow>
-        <boxGeometry args={[HQ_WIDTH + 3.6, 0.18, HQ_DEPTH + 4.8]} />
-        <meshStandardMaterial color="#0B1728" roughness={0.5} metalness={0.35} />
+    <group position={HQ_CENTER} name="at-motors-headquarters-12f">
+      {/* Grand Sculpted Titanium & Granite Podium Plinth */}
+      <mesh position={[0, -0.06, 1.5]} receiveShadow castShadow>
+        <boxGeometry args={[HQ_WIDTH + 6.0, 0.18, HQ_DEPTH + 7.5]} />
+        <meshStandardMaterial color="#1E293B" emissive={night ? '#0E2440' : '#000000'} emissiveIntensity={night ? 0.3 : 0} roughness={0.42} metalness={0.32} />
       </mesh>
-      <mesh position={[0, 0.04, 0.8]} receiveShadow>
-        <boxGeometry args={[HQ_WIDTH + 2.4, 0.05, HQ_DEPTH + 3.4]} />
-        <meshStandardMaterial color="#1E293B" roughness={0.35} metalness={0.3} />
+      <mesh position={[0, 0.06, HQ_DEPTH / 2 + 5.2]}>
+        <boxGeometry args={[HQ_WIDTH + 6.2, 0.1, 0.18]} />
+        <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={night ? 3.2 : 0.7} />
       </mesh>
 
-      {/* Rear panoramic glass elevator shaft climbing all 10 stories */}
-      <GlassElevatorTower visibleTop={visibleTop} night={night} />
+      {/* Rear Panoramic Glass Elevator */}
+      <PanoramicElevator visibleTop={visibleTop} night={night} />
 
-      {/* Render all 10 floors cleanly with crystal-clear curtain wall glass */}
+      {/* Sweeping Sculptural Titanium Side Fins (iconic curved automotive architecture!) */}
+      {!activeFloor &&
+        [-1, 1].map((side) => (
+          <group key={`fin-${side}`} position={[side * (HQ_WIDTH / 2 + 1.0), 0, 0]}>
+            <mesh position={[0, HQ_HEIGHT / 2, 2.0]}>
+              <boxGeometry args={[1.1, HQ_HEIGHT + 2.4, 2.4]} />
+              <meshStandardMaterial color="#CBD5E1" metalness={0.86} roughness={0.18} />
+            </mesh>
+            <mesh position={[side * 0.58, HQ_HEIGHT / 2, 3.22]}>
+              <boxGeometry args={[0.16, HQ_HEIGHT + 2.6, 0.16]} />
+              <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={night ? 3.8 : 1.0} />
+            </mesh>
+            {/* Diagonal sculpted lower wing */}
+            <mesh position={[side * 0.4, 5.2, 7.6]} rotation={[0.25, 0, 0]}>
+              <boxGeometry args={[0.7, 10.6, 2.2]} />
+              <meshStandardMaterial color="#D4AF37" emissive={night ? '#B48A28' : '#000000'} emissiveIntensity={night ? 0.4 : 0} metalness={0.9} roughness={0.16} />
+            </mesh>
+          </group>
+        ))}
+
+      {/* Balanced Low-Decay Interior Lighting across ALL 12 Floors (ONLY 3 pointLights for 52.8m tower!) */}
+      {activeFloor ? (
+        <pointLight
+          position={[0, (activeFloor - 1) * FLOOR_HEIGHT + 3.2, 2.0]}
+          intensity={night ? 52 : 20}
+          distance={46}
+          decay={0.85}
+          color={activeFloor === 12 || activeFloor === 10 ? '#FFEEC4' : '#FFF6E8'}
+        />
+      ) : (
+        <>
+          <pointLight position={[0, 7.2, 3.0]} intensity={night ? 58 : 22} distance={54} decay={0.85} color="#FFF8EC" />
+          <pointLight position={[0, 26.5, 2.5]} intensity={night ? 52 : 18} distance={56} decay={0.85} color="#FFF5E1" />
+          <pointLight position={[0, 47.0, 2.5]} intensity={night ? 56 : 18} distance={54} decay={0.85} color="#FFEEC2" />
+        </>
+      )}
+
+      {/* === RENDER ALL 12 ARCHITECTURAL FLOORS === */}
       {floorsToRender.map((floor) => {
         const y0 = (floor - 1) * FLOOR_HEIGHT;
         const theme = FLOOR_THEMES[floor] || FLOOR_THEMES[1];
         const midY = y0 + FLOOR_HEIGHT / 2;
+        const isLobby = floor === 1;
+        const isShowroom = floor === 2;
+        const isBoardroom = floor === 10;
+        const isChairman = floor === 12;
+        const cantilever = floor >= 10 ? 1.6 : 0; // Dramatic stepped luxury crown!
+        const wFloor = HQ_WIDTH + cantilever;
+        const dFloor = HQ_DEPTH + cantilever;
+        const pMat = isChairman || isBoardroom ? _execPanelMat : isShowroom ? _coolPanelMat : _panelMat;
 
         return (
           <group key={floor} name={`hq-floor-${floor}`}>
-            {/* Structural Floor Slab */}
-            <mesh position={[0, y0 - 0.04, 0]} receiveShadow castShadow>
-              <boxGeometry args={[HQ_WIDTH, 0.22, HQ_DEPTH]} />
-              <meshStandardMaterial color="#1E293B" roughness={0.4} metalness={0.25} />
+            {/* Floor Slab (pearl marble on Lobby & Showroom, crisp bright bounce on offices!) */}
+            <mesh position={[0, y0 - 0.04, 0]} receiveShadow>
+              <boxGeometry args={[wFloor, 0.22, dFloor]} />
+              <meshPhysicalMaterial
+                map={isLobby || isShowroom ? lightMarble : undefined}
+                color={isLobby || isShowroom ? '#E8EEF5' : isChairman ? '#E5DAC8' : '#CBD5E1'}
+                emissive={isChairman || isBoardroom ? '#FFE8BA' : isShowroom ? '#EEF8FF' : '#FFF4DC'}
+                emissiveIntensity={night ? (isShowroom ? 0.36 : 0.24) : 0.08}
+                roughness={isLobby || isShowroom ? 0.14 : 0.36}
+                metalness={isLobby || isShowroom ? 0.18 : 0.1}
+                clearcoat={isLobby || isShowroom ? 0.85 : 0}
+              />
             </mesh>
 
-            {/* Architectural Spandrel Fascia + Cyan LED Ribbon */}
-            <group position={[0, y0 + 0.06, 0]}>
-              <mesh position={[0, 0, HQ_DEPTH / 2 + 0.12]} castShadow>
-                <boxGeometry args={[HQ_WIDTH + 0.65, 0.56, 0.36]} />
-                <meshStandardMaterial color={theme.primary} metalness={0.62} roughness={0.24} />
-              </mesh>
-              <mesh position={[0, -0.18, HQ_DEPTH / 2 + 0.33]}>
-                <boxGeometry args={[HQ_WIDTH + 0.72, 0.13, 0.08]} />
-                <meshStandardMaterial
-                  color={theme.accent}
-                  metalness={0.88}
-                  roughness={0.18}
-                  emissive={theme.accent}
-                  emissiveIntensity={night ? 0.65 : 0.1}
-                />
-              </mesh>
-              <mesh position={[0, 0.22, HQ_DEPTH / 2 + 0.32]}>
-                <boxGeometry args={[HQ_WIDTH + 0.68, 0.09, 0.07]} />
-                <meshStandardMaterial
-                  color={theme.led}
-                  emissive={theme.led}
-                  emissiveIntensity={night ? 2.8 : sunset ? 1.6 : 0.9}
-                />
-              </mesh>
-
-              {/* Left & Right edge fascia */}
-              {[-1, 1].map((side) => (
-                <group key={side} position={[side * (HQ_WIDTH / 2 + 0.12), 0, 0]}>
-                  <mesh castShadow>
-                    <boxGeometry args={[0.36, 0.56, HQ_DEPTH + 0.5]} />
-                    <meshStandardMaterial color={theme.primary} metalness={0.6} roughness={0.26} />
-                  </mesh>
-                  <mesh position={[side * 0.2, 0.22, 0]}>
-                    <boxGeometry args={[0.06, 0.09, HQ_DEPTH + 0.5]} />
-                    <meshStandardMaterial color={theme.led} emissive={theme.led} emissiveIntensity={night ? 2.2 : 0.75} />
-                  </mesh>
-                </group>
-              ))}
-              <mesh position={[0, 0, -HQ_DEPTH / 2 - 0.12]}>
-                <boxGeometry args={[HQ_WIDTH + 0.65, 0.56, 0.34]} />
-                <meshStandardMaterial color={theme.primary} metalness={0.58} roughness={0.28} />
-              </mesh>
-            </group>
-
-            {/* Warm ceiling light strips visible through crystal glass */}
-            {[-11, 0, 11].map((lx) => (
-              <mesh key={lx} position={[lx, y0 + FLOOR_HEIGHT - 0.22, 2.5]}>
-                <boxGeometry args={[7.2, 0.06, 0.45]} />
-                <meshStandardMaterial
-                  color="#FFFBEB"
-                  emissive={floor >= 9 ? '#FDE68A' : '#E0F2FE'}
-                  emissiveIntensity={night ? 2.4 : 0.95}
-                />
-              </mesh>
-            ))}
-
-            {/* Key glowing interior lighting on alternating floors at night */}
-            {night && (floor === 1 || floor === 4 || floor === 7 || floor === 10) && (
-              <pointLight
-                position={[0, y0 + 3.0, 4]}
-                intensity={22}
-                distance={28}
-                color={floor === 4 || floor === 10 ? '#FDE68A' : '#22D3EE'}
+            {/* Satin-white illuminated ceiling underside */}
+            <mesh position={[0, y0 + FLOOR_HEIGHT - 0.16, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[wFloor - 0.5, dFloor - 0.5]} />
+              <meshStandardMaterial
+                color="#F1F5F9"
+                emissive={isChairman || isBoardroom ? '#FFEEC4' : isShowroom ? '#F0FAFF' : '#FFF6E5'}
+                emissiveIntensity={night ? 0.58 : 0.16}
               />
-            )}
+            </mesh>
 
-            {/* Upper Tower Floors (5–10) real interior offices */}
-            {floor >= 5 && (
-              <group position={[0, y0, 0]}>
-                <UpperFloorInterior floor={floor} accent={theme.accent} led={theme.led} night={night} />
-              </group>
-            )}
-
-            {/* Structural columns */}
-            {[-HQ_WIDTH / 2 + 0.35, -5.3, 5.3, HQ_WIDTH / 2 - 0.35].map((cx) =>
-              [-HQ_DEPTH / 2 + 0.35, HQ_DEPTH / 2 - 0.35].map((cz) => (
-                <mesh key={`${cx}-${cz}`} position={[cx, midY, cz]} castShadow>
-                  <boxGeometry args={[0.42, FLOOR_HEIGHT, 0.42]} />
-                  <meshStandardMaterial color="#07111F" metalness={0.86} roughness={0.2} />
-                </mesh>
+            {/* Overhead 4200K LED Softbox Grid (shared GPU buffers — 10 panels per floor!) */}
+            {PANEL_ZS.map((pz) =>
+              PANEL_XS.map((px) => (
+                <mesh
+                  key={`p-${floor}-${px}-${pz}`}
+                  geometry={_panelGeo}
+                  material={pMat}
+                  position={[px, y0 + FLOOR_HEIGHT - 0.19, pz]}
+                  rotation={[Math.PI / 2, 0, 0]}
+                />
               ))
             )}
 
-            {/* Subtle dark architectural back wall */}
-            <mesh position={[0, midY, -HQ_DEPTH / 2 + 0.14]} receiveShadow>
-              <boxGeometry args={[HQ_WIDTH - 0.8, FLOOR_HEIGHT - 0.24, 0.28]} />
-              <meshStandardMaterial color="#0F1B2E" roughness={0.55} metalness={0.25} />
+            {/* Architectural Spandrel Fascia + Electric-Blue LED Ribbon */}
+            <group position={[0, y0 + 0.06, 0]}>
+              <mesh position={[0, 0, dFloor / 2 + 0.12]}>
+                <boxGeometry args={[wFloor + 0.55, 0.52, 0.36]} />
+                <meshStandardMaterial color={theme.primary} emissive={night ? theme.primary : '#000000'} emissiveIntensity={night ? 0.42 : 0} metalness={0.62} roughness={0.22} />
+              </mesh>
+              <mesh position={[0, 0.2, dFloor / 2 + 0.32]}>
+                <boxGeometry args={[wFloor + 0.6, 0.12, 0.08]} />
+                <meshStandardMaterial color={theme.led} emissive={theme.led} emissiveIntensity={night ? 3.8 : 1.0} />
+              </mesh>
+              <mesh position={[0, -0.18, dFloor / 2 + 0.31]}>
+                <boxGeometry args={[wFloor + 0.6, 0.09, 0.07]} />
+                <meshStandardMaterial color={theme.accent} emissive={theme.accent} emissiveIntensity={night ? 1.8 : 0.25} metalness={0.88} />
+              </mesh>
+            </group>
+
+            {/* Bright Architectural Back Wall */}
+            <mesh position={[0, midY, -dFloor / 2 + 0.16]} receiveShadow>
+              <boxGeometry args={[wFloor - 0.6, FLOOR_HEIGHT - 0.22, 0.28]} />
+              <meshStandardMaterial
+                color="#D5DFEA"
+                emissive="#FFF5E1"
+                emissiveIntensity={night ? 0.28 : 0.06}
+                roughness={0.48}
+              />
             </mesh>
 
-            {/* Left pier with crisp cyan floor number plaque */}
-            <group position={[-HQ_WIDTH / 2 - 0.45, midY, HQ_DEPTH / 2 - 0.4]}>
-              <mesh castShadow>
-                <boxGeometry args={[1.15, FLOOR_HEIGHT, 1.35]} />
-                <meshStandardMaterial color={theme.primary} metalness={0.58} roughness={0.25} />
-              </mesh>
-              <Text position={[0, 0, 0.72]} fontSize={0.44} color={theme.led} anchorX="center" anchorY="middle" fontWeight="bold">
-                {theme.label}
-              </Text>
-            </group>
-
-            {/* Right champagne vertical illuminated rib */}
-            <group position={[HQ_WIDTH / 2 + 0.45, midY, HQ_DEPTH / 2 - 0.4]}>
-              <mesh castShadow>
-                <boxGeometry args={[0.85, FLOOR_HEIGHT, 1.4]} />
-                <meshStandardMaterial color={theme.accent} metalness={0.82} roughness={0.2} />
-              </mesh>
-              <mesh position={[0.44, 0, 0.72]}>
-                <boxGeometry args={[0.1, FLOOR_HEIGHT, 0.1]} />
-                <meshStandardMaterial color="#22D3EE" emissive="#22D3EE" emissiveIntensity={night ? 2.6 : 0.9} />
-              </mesh>
-            </group>
-
-            {/* Sky-Garden Balconies on Floors 3, 6, 9 */}
-            {(floor === 3 || floor === 6 || floor === 9) && (
-              <group position={[floor === 6 ? 11 : -11, y0 + 0.1, HQ_DEPTH / 2 + 1.05]}>
-                <mesh receiveShadow castShadow>
-                  <boxGeometry args={[9.4, 0.2, 2.0]} />
-                  <meshStandardMaterial color="#1E293B" roughness={0.4} metalness={0.2} />
+            {/* === FLOOR 1: GRAND ATRIUM LOBBY === */}
+            {isLobby && (
+              <group position={[0, y0, 0]}>
+                <mesh position={[0, 2.2, -dFloor / 2 + 0.42]}>
+                  <planeGeometry args={[18.0, 3.6]} />
+                  <meshStandardMaterial map={lobbyBanner} emissive="#FFFFFF" emissiveMap={lobbyBanner} emissiveIntensity={night ? 1.4 : 0.75} />
                 </mesh>
-                <mesh position={[0, 0.62, 0.96]} renderOrder={5}>
-                  <boxGeometry args={[9.3, 1.02, 0.06]} />
-                  <meshPhysicalMaterial color="#22D3EE" transparent opacity={0.22} roughness={0.05} clearcoat={1} depthWrite={false} />
+                {/* Reception counter + 3D AT emblem */}
+                <mesh position={[0, 0.65, -7.2]}>
+                  <boxGeometry args={[9.0, 1.2, 1.6]} />
+                  <meshStandardMaterial color="#F8FAFC" roughness={0.2} />
                 </mesh>
-                <BalconyPlant position={[-3.4, 0.1, 0.2]} scale={1.1} />
-                <BalconyPlant position={[0, 0.1, 0.3]} scale={0.9} />
-                <BalconyPlant position={[3.4, 0.1, 0.2]} scale={1.15} />
+                <mesh position={[0, 1.28, -7.2]}>
+                  <boxGeometry args={[9.2, 0.08, 1.75]} />
+                  <meshStandardMaterial color="#D4AF37" metalness={0.92} roughness={0.14} />
+                </mesh>
+                <ATLogo3D position={[0, 2.2, -6.3]} scale={0.5} night={night} />
+                {/* Rotating Hero AT R1 Electric Supercar inside Lobby */}
+                <group position={[0, 0.12, 3.0]}>
+                  <mesh>
+                    <cylinderGeometry args={[3.4, 3.6, 0.16, 40]} />
+                    <meshPhysicalMaterial color="#090D14" roughness={0.14} metalness={0.5} clearcoat={1} />
+                  </mesh>
+                  <mesh position={[0, 0.09, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                    <ringGeometry args={[3.25, 3.45, 40]} />
+                    <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={night ? 3.0 : 1.0} />
+                  </mesh>
+                  <CarModel3D position={[0, 0.12, 0]} color="#00B4D8" variant="coupe" scale={0.98} rotateSlowly headlightsOn={night} />
+                </group>
+                {/* VIP Lobby Sofas */}
+                {[-12.5, 12.5].map((sx) => (
+                  <group key={sx} position={[sx, 0.1, 4.0]}>
+                    <mesh position={[0, 0.4, 0]}>
+                      <boxGeometry args={[4.4, 0.56, 1.2]} />
+                      <meshStandardMaterial color="#0F766E" roughness={0.7} />
+                    </mesh>
+                    <mesh position={[0, 0.34, 1.5]}>
+                      <boxGeometry args={[2.2, 0.36, 0.9]} />
+                      <meshStandardMaterial color="#D4AF37" metalness={0.88} roughness={0.18} />
+                    </mesh>
+                  </group>
+                ))}
               </group>
             )}
 
-            {/* Ultra-clear curtain wall glass */}
+            {/* === FLOOR 2: INTEGRATED MEGA EV SHOWROOM (ALL 5 PURE BEV AT MODELS!) === */}
+            {isShowroom && (
+              <group
+                position={[0, y0, 0]}
+                onClick={(e) => {
+                  if (onSelectShowroom) {
+                    e.stopPropagation();
+                    onSelectShowroom();
+                  }
+                }}
+              >
+                <mesh position={[0, 2.2, -dFloor / 2 + 0.42]}>
+                  <planeGeometry args={[22.0, 3.4]} />
+                  <meshStandardMaterial map={lobbyBanner} emissive="#FFFFFF" emissiveMap={lobbyBanner} emissiveIntensity={night ? 1.5 : 0.75} />
+                </mesh>
+                {SHOWROOM_EV_BAY.map((ev) => (
+                  <group key={ev.name} position={[ev.x, 0.08, ev.z]}>
+                    {/* Individual circular EV display plinth */}
+                    <mesh>
+                      <cylinderGeometry args={[2.55, 2.75, 0.12, 24]} />
+                      <meshStandardMaterial color="#1E293B" metalness={0.45} roughness={0.22} />
+                    </mesh>
+                    <mesh position={[0, 0.07, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                      <ringGeometry args={[2.45, 2.6, 24]} />
+                      <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={night ? 2.6 : 0.8} />
+                    </mesh>
+                    <CarModel3D
+                      position={[0, 0.08, 0]}
+                      rotation={[0, ev.rotY, 0]}
+                      color={ev.color}
+                      variant={ev.variant}
+                      scale={0.88}
+                      headlightsOn={night}
+                      rotateSlowly={ev.name.includes('AT R1 · Supercar')}
+                    />
+                    {night && (
+                      <mesh geometry={_coneGeo} material={_coneMat} position={[0, 2.25, 0]} />
+                    )}
+                  </group>
+                ))}
+                {/* Showroom Consultation & Contract Desks */}
+                {[-16.8, 16.8].map((dx) => (
+                  <OfficeDeskCluster key={`sd-${dx}`} x={dx} z={-5.0} deskColor="#F8FAFC" accent="#00D4FF" />
+                ))}
+              </group>
+            )}
+
+            {/* === FLOORS 3–9 & 11: FURNISHED MODERN CORPORATE OFFICES === */}
+            {((floor >= 3 && floor <= 9) || floor === 11) && (
+              <group position={[0, y0, 0]}>
+                {[-13.5, -4.5, 4.5, 13.5].map((dx) => (
+                  <OfficeDeskCluster
+                    key={`od-${floor}-${dx}`}
+                    x={dx}
+                    z={floor === 8 ? -4.5 : 2.2}
+                    deskColor={floor === 11 ? '#5C3A21' : '#F1F5F9'}
+                    accent={theme.led}
+                  />
+                ))}
+                {/* Floor 8 Staff Lounge / Pantry Bar */}
+                {floor === 8 && (
+                  <mesh position={[0, 0.6, 5.5]}>
+                    <boxGeometry args={[12.0, 1.1, 1.6]} />
+                    <meshStandardMaterial color="#7C4A2D" roughness={0.4} />
+                  </mesh>
+                )}
+              </group>
+            )}
+
+            {/* === FLOOR 10: GRAND 42-SEAT EXECUTIVE BOARDROOM === */}
+            {isBoardroom && (
+              <group position={[0, y0, 0]}>
+                <mesh position={[0, 0.78, 0]}>
+                  <boxGeometry args={[28.0, 0.14, 5.4]} />
+                  <meshStandardMaterial color="#5C341E" roughness={0.2} metalness={0.2} />
+                </mesh>
+                <mesh position={[0, 0.36, 0]}>
+                  <boxGeometry args={[24.0, 0.72, 2.8]} />
+                  <meshStandardMaterial color="#090D14" metalness={0.6} />
+                </mesh>
+                <mesh position={[0, 2.15, -dFloor / 2 + 0.45]}>
+                  <planeGeometry args={[18.0, 3.2]} />
+                  <meshStandardMaterial map={cmdTex} emissive="#FFFFFF" emissiveMap={cmdTex} emissiveIntensity={night ? 1.5 : 0.8} />
+                </mesh>
+                {/* Chairman Head Chair */}
+                <mesh position={[-15.6, 0.7, 0]}>
+                  <boxGeometry args={[0.9, 1.3, 0.9]} />
+                  <meshStandardMaterial color="#D4AF37" metalness={0.85} roughness={0.22} />
+                </mesh>
+              </group>
+            )}
+
+            {/* === FLOOR 12: CHAIRMAN NGUYỄN ANH TUẤN SUITE === */}
+            {isChairman && (
+              <group position={[0, y0, 0]}>
+                <mesh position={[0, 0.82, -2.5]}>
+                  <boxGeometry args={[6.4, 0.16, 2.4]} />
+                  <meshStandardMaterial color="#4A2B16" roughness={0.2} metalness={0.25} />
+                </mesh>
+                <mesh position={[0, 0.38, -2.5]}>
+                  <boxGeometry args={[5.6, 0.76, 1.8]} />
+                  <meshStandardMaterial color="#090D14" metalness={0.75} />
+                </mesh>
+                <mesh position={[0, 2.15, -dFloor / 2 + 0.45]}>
+                  <planeGeometry args={[16.0, 3.1]} />
+                  <meshStandardMaterial map={cmdTex} emissive="#FFFFFF" emissiveMap={cmdTex} emissiveIntensity={night ? 1.5 : 0.85} />
+                </mesh>
+                <ATLogo3D position={[-13.5, 2.2, -dFloor / 2 + 0.8]} scale={0.75} night={night} />
+                <group position={[11.5, 0.1, 3.0]}>
+                  <mesh position={[0, 0.42, 0]}>
+                    <boxGeometry args={[5.0, 0.6, 1.4]} />
+                    <meshStandardMaterial color="#1E293B" roughness={0.65} />
+                  </mesh>
+                  <mesh position={[0, 0.35, 1.8]}>
+                    <boxGeometry args={[2.6, 0.36, 1.1]} />
+                    <meshStandardMaterial color="#D4AF37" metalness={0.9} roughness={0.16} />
+                  </mesh>
+                </group>
+              </group>
+            )}
+
+            {/* Structural Columns + Floor Number Plaque */}
+            {[-wFloor / 2 + 0.35, -7.5, 7.5, wFloor / 2 - 0.35].map((cx) =>
+              [-dFloor / 2 + 0.35, dFloor / 2 - 0.35].map((cz) => (
+                <mesh key={`col-${cx}-${cz}`} position={[cx, midY, cz]}>
+                  <boxGeometry args={[0.42, FLOOR_HEIGHT, 0.42]} />
+                  <meshStandardMaterial color="#27364A" metalness={0.78} roughness={0.22} />
+                </mesh>
+              ))
+            )}
+            <Text position={[-wFloor / 2 + 1.4, midY, dFloor / 2 + 0.34]} fontSize={0.62} color={theme.led} anchorX="center" anchorY="middle" fontWeight="bold">
+              {theme.label}
+            </Text>
+
+            {/* Sky-Garden Balcony on Floor 8 */}
+            {floor === 8 && (
+              <group position={[0, y0 + 0.1, dFloor / 2 + 1.5]}>
+                <mesh>
+                  <boxGeometry args={[22.0, 0.22, 2.8]} />
+                  <meshStandardMaterial color="#334155" roughness={0.4} />
+                </mesh>
+                <SkyPlanter position={[-8.5, 0.12, 0.4]} scale={1.1} />
+                <SkyPlanter position={[-3.0, 0.12, 0.4]} scale={0.95} />
+                <SkyPlanter position={[3.0, 0.12, 0.4]} scale={0.95} />
+                <SkyPlanter position={[8.5, 0.12, 0.4]} scale={1.1} />
+              </group>
+            )}
+
+            {/* Ultra-clear Curtain-Wall Glass */}
             {facadeVisible && (
-              <group name={`hq-glass-floor-${floor}`}>
-                <mesh position={[0, midY + 0.12, HQ_DEPTH / 2 + 0.04]} renderOrder={6}>
-                  <planeGeometry args={[HQ_WIDTH - 0.5, FLOOR_HEIGHT - 0.68]} />
+              <group name={`hq-glass-${floor}`}>
+                <mesh position={[0, midY + 0.1, dFloor / 2 + 0.04]} renderOrder={6}>
+                  <planeGeometry args={[wFloor - 0.5, FLOOR_HEIGHT - 0.56]} />
                   <meshPhysicalMaterial
-                    color={glassTint}
+                    color="#CFE9FA"
                     transparent
                     opacity={glassOpacity}
                     roughness={0.04}
-                    metalness={0.18}
+                    metalness={0.14}
                     clearcoat={1}
                     depthWrite={false}
                     side={THREE.DoubleSide}
                   />
                 </mesh>
-                {[-14.2, -10.8, -7.4, -4.0, 0, 4.0, 7.4, 10.8, 14.2].map((mx) => (
-                  <mesh key={mx} position={[mx, midY + 0.1, HQ_DEPTH / 2 + 0.1]}>
-                    <boxGeometry args={[0.1, FLOOR_HEIGHT - 0.6, 0.16]} />
-                    <meshStandardMaterial color="#07111F" metalness={0.86} roughness={0.18} />
-                  </mesh>
-                ))}
                 {[-1, 1].map((side) => (
                   <mesh
                     key={side}
-                    position={[side * (HQ_WIDTH / 2 + 0.02), midY + 0.12, 0]}
+                    position={[side * (wFloor / 2 + 0.03), midY + 0.1, 0]}
                     rotation={[0, Math.PI / 2, 0]}
                     renderOrder={6}
                   >
-                    <planeGeometry args={[HQ_DEPTH - 0.5, FLOOR_HEIGHT - 0.68]} />
+                    <planeGeometry args={[dFloor - 0.5, FLOOR_HEIGHT - 0.56]} />
                     <meshPhysicalMaterial
-                      color={glassTint}
+                      color="#CFE9FA"
                       transparent
                       opacity={glassOpacity}
                       roughness={0.04}
-                      metalness={0.18}
+                      metalness={0.14}
                       clearcoat={1}
                       depthWrite={false}
                       side={THREE.DoubleSide}
@@ -406,89 +575,79 @@ export const MainHQBuilding: React.FC<MainHQBuildingProps> = ({
         );
       })}
 
-      {/* Grand Ground Entrance Canopy */}
+      {/* Grand Automated Ground Entrance Canopy */}
       {(!activeFloor || activeFloor === 1) && (
-        <group position={[0, 0, HQ_DEPTH / 2 + 2.4]}>
-          <mesh position={[0, 4.3, 0.1]} castShadow receiveShadow>
-            <boxGeometry args={[13.6, 0.36, 5.0]} />
-            <meshStandardMaterial color="#07111F" metalness={0.78} roughness={0.2} />
+        <group position={[0, 0, HQ_DEPTH / 2 + 3.2]}>
+          <mesh position={[0, 4.4, 0]}>
+            <boxGeometry args={[18.0, 0.38, 6.2]} />
+            <meshStandardMaterial color="#1E293B" emissive={night ? '#0E2440' : '#000000'} emissiveIntensity={night ? 0.45 : 0} metalness={0.78} roughness={0.2} />
           </mesh>
-          <mesh position={[0, 4.14, 2.52]}>
-            <boxGeometry args={[13.2, 0.1, 0.1]} />
-            <meshStandardMaterial color="#22D3EE" emissive="#22D3EE" emissiveIntensity={night ? 3.2 : 1.2} />
+          <mesh position={[0, 4.18, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[17.2, 5.6]} />
+            <meshStandardMaterial color="#F8FAFC" emissive="#FFF5E1" emissiveIntensity={night ? 0.72 : 0.2} />
           </mesh>
-          {[-5.9, 5.9].map((x) => (
-            <mesh key={x} position={[x, 2.15, 2.0]} castShadow>
-              <cylinderGeometry args={[0.24, 0.3, 4.3, 20]} />
-              <meshStandardMaterial color="#D4AF37" metalness={0.9} roughness={0.16} />
+          <mesh position={[0, 4.22, 3.12]}>
+            <boxGeometry args={[18.2, 0.14, 0.12]} />
+            <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={night ? 4.0 : 1.2} />
+          </mesh>
+          <mesh material={_linearMat} position={[0, 4.16, 0]}>
+            <boxGeometry args={[15.6, 0.06, 0.4]} />
+          </mesh>
+          {[-7.6, 7.6].map((x) => (
+            <mesh key={x} position={[x, 2.2, 2.4]}>
+              <cylinderGeometry args={[0.26, 0.34, 4.4, 18]} />
+              <meshStandardMaterial color="#D4AF37" metalness={0.92} roughness={0.14} />
             </mesh>
           ))}
-          <Text position={[0, 4.76, 2.48]} fontSize={0.58} color="#FDE68A" anchorX="center" anchorY="middle" fontWeight="bold">
-            ANH TUẤN AUTO · HQ TOWER
+          <Text position={[0, 5.0, 3.1]} fontSize={0.78} color="#FFF3C4" anchorX="center" anchorY="middle" fontWeight="bold">
+            NGUYỄN ANH TUẤN MOTORS
           </Text>
         </group>
       )}
 
-      {/* Iconic Manhattan Rooftop Crown, Helipad, Spire & Giant Logo (Full 10-Story View) */}
+      {/* === ICONIC ROOFTOP CROWN + 3D METALLIC AT LOGO + GIANT SIGN === */}
       {!activeFloor && (
-        <group position={[0, HQ_HEIGHT, 0]} name="hq-rooftop">
-          <mesh position={[0, 0.25, 0]} receiveShadow castShadow>
-            <boxGeometry args={[HQ_WIDTH + 1.2, 0.55, HQ_DEPTH + 1.2]} />
-            <meshStandardMaterial color="#07111F" metalness={0.68} roughness={0.24} />
+        <group position={[0, HQ_HEIGHT, 0]} name="hq-rooftop-crown">
+          <mesh position={[0, 0.4, 0]}>
+            <boxGeometry args={[HQ_WIDTH + 3.2, 0.85, HQ_DEPTH + 3.2]} />
+            <meshStandardMaterial color="#1E293B" emissive={night ? '#0E2440' : '#000000'} emissiveIntensity={night ? 0.45 : 0} metalness={0.76} roughness={0.2} />
           </mesh>
-          <mesh position={[0, 0.5, HQ_DEPTH / 2 + 0.65]}>
-            <boxGeometry args={[HQ_WIDTH + 1.3, 0.16, 0.12]} />
-            <meshStandardMaterial color="#22D3EE" emissive="#22D3EE" emissiveIntensity={night ? 3.2 : 1.3} />
+          {/* Glowing electric-blue & champagne perimeter halo */}
+          <mesh position={[0, 0.84, (HQ_DEPTH + 3.2) / 2 + 0.06]}>
+            <boxGeometry args={[HQ_WIDTH + 3.4, 0.22, 0.16]} />
+            <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={night ? 4.4 : 1.2} />
           </mesh>
-
-          {/* Helipad Deck with glowing ring & H */}
-          <group position={[9.5, 0.56, -1]}>
-            <mesh rotation={[-Math.PI / 2, 0, 0]}>
-              <circleGeometry args={[5.4, 32]} />
-              <meshStandardMaterial color="#1E293B" roughness={0.7} />
+          <mesh position={[0, 0.84, -(HQ_DEPTH + 3.2) / 2 - 0.06]}>
+            <boxGeometry args={[HQ_WIDTH + 3.4, 0.22, 0.16]} />
+            <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={night ? 3.8 : 1.0} />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[side * ((HQ_WIDTH + 3.2) / 2 + 0.06), 0.84, 0]}>
+              <boxGeometry args={[0.16, 0.22, HQ_DEPTH + 3.4]} />
+              <meshStandardMaterial color="#FDE68A" emissive="#D4AF37" emissiveIntensity={night ? 3.6 : 0.8} />
             </mesh>
-            <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[4.5, 4.9, 32]} />
-              <meshStandardMaterial color="#FACC15" emissive="#FACC15" emissiveIntensity={night ? 1.8 : 0.4} />
+          ))}
+          {/* Rooftop 3D AT Metallic Emblem Beacon */}
+          <ATLogo3D position={[0, 6.2, (HQ_DEPTH + 3.2) / 2 - 0.8]} scale={2.1} night={night} />
+          {/* Rooftop Signboard */}
+          <group position={[0, 2.5, (HQ_DEPTH + 3.2) / 2 - 0.2]}>
+            <mesh>
+              <boxGeometry args={[36.0, 2.9, 0.65]} />
+              <meshStandardMaterial color="#090D14" emissive={night ? '#0C2B47' : '#000000'} emissiveIntensity={night ? 0.65 : 0} metalness={0.82} roughness={0.2} />
             </mesh>
-            <Text position={[0, 0.08, 0]} rotation={[-Math.PI / 2, 0, 0]} fontSize={4.2} color="#FFFFFF" anchorX="center" anchorY="middle" fontWeight="bold">
-              H
+            <mesh position={[0, 1.48, 0]}>
+              <boxGeometry args={[36.4, 0.16, 0.72]} />
+              <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={night ? 4.4 : 1.2} />
+            </mesh>
+            <mesh position={[0, -1.48, 0]}>
+              <boxGeometry args={[36.4, 0.16, 0.72]} />
+              <meshStandardMaterial color="#D4AF37" emissive="#FDE68A" emissiveIntensity={night ? 3.6 : 0.9} />
+            </mesh>
+            <Text position={[0, 0.25, 0.38]} fontSize={1.72} color="#FFFFFF" anchorX="center" anchorY="middle" fontWeight="bold">
+              NGUYỄN ANH TUẤN MOTORS
             </Text>
-          </group>
-
-          {/* Architectural Stepped Crown + Antenna Spire */}
-          <mesh position={[-5.5, 1.8, -1.5]} castShadow>
-            <boxGeometry args={[18, 2.8, 12]} />
-            <meshStandardMaterial color="#0B1F3A" metalness={0.72} roughness={0.25} />
-          </mesh>
-          <mesh position={[-5.5, 9.2, -1.5]}>
-            <cylinderGeometry args={[0.14, 0.48, 12.6, 12]} />
-            <meshStandardMaterial color="#CBD5E1" metalness={0.9} roughness={0.18} />
-          </mesh>
-          <mesh position={[-5.5, 15.6, -1.5]}>
-            <sphereGeometry args={[0.35, 12, 12]} />
-            <meshBasicMaterial color="#EF4444" />
-          </mesh>
-
-          {/* Giant Illuminated Brand Crown Sign */}
-          <group position={[0, 2.9, HQ_DEPTH / 2 - 0.1]}>
-            <mesh castShadow>
-              <boxGeometry args={[28.5, 3.6, 0.65]} />
-              <meshStandardMaterial color="#07111F" metalness={0.78} roughness={0.2} />
-            </mesh>
-            <mesh position={[0, 1.84, 0]}>
-              <boxGeometry args={[28.9, 0.16, 0.72]} />
-              <meshStandardMaterial color="#22D3EE" emissive="#22D3EE" emissiveIntensity={night ? 3.4 : 1.3} />
-            </mesh>
-            <mesh position={[0, -1.84, 0]}>
-              <boxGeometry args={[28.9, 0.16, 0.72]} />
-              <meshStandardMaterial color="#D4AF37" emissive="#D4AF37" emissiveIntensity={night ? 2.4 : 0.9} />
-            </mesh>
-            <Text position={[0, 0.35, 0.4]} fontSize={2.0} color="#FDE68A" anchorX="center" anchorY="middle" fontWeight="bold">
-              ANH TUẤN AUTO
-            </Text>
-            <Text position={[0, -1.0, 0.4]} fontSize={0.55} color="#22D3EE" anchorX="center" anchorY="middle" letterSpacing={0.14}>
-              NEW YORK LUXURY HEADQUARTERS
+            <Text position={[0, -0.78, 0.38]} fontSize={0.5} color="#38E8FF" anchorX="center" anchorY="middle" letterSpacing={0.2}>
+              DRIVE THE FUTURE · HEADQUARTERS
             </Text>
           </group>
         </group>

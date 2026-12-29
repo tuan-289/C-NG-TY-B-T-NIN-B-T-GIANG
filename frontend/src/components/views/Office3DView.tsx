@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   RotateCcw,
   Eye,
@@ -18,17 +18,40 @@ import {
   ExternalLink,
   Maximize2,
   Minimize2,
-  Mic
+  Mic,
+  Factory,
+  Crown,
+  Clapperboard
 } from 'lucide-react';
-import { Car, Employee, GarageServiceOrder, Room } from '../../types';
+import {
+  Car,
+  Employee,
+  GarageServiceOrder,
+  Room,
+  VipBirthdayEffectLevel,
+  VipBirthdayPhase,
+  VipCameraMode,
+  VipJourneyStage,
+  VipJourneyStateResponse
+} from '../../types';
 import { BuildingScene3D, CameraPreset } from '../three/BuildingScene3D';
 import { CampusCarInfo } from '../three/CampusCars';
 import { EmployeeNavState, MeetingPhase } from '../three/EmployeeNavigation';
+import { FactoryControlModal, FactoryOverviewData } from '../modals/FactoryControlModal';
+import { FactoryTourPanel } from '../FactoryTourPanel';
+import { VipJourneyPanel } from '../VipJourneyPanel';
+import { VipComedyPhase } from '../three/VipCustomerJourney3D';
+import { VipAudioState } from '../../utils/VipAudioEngine';
+import { ActiveShipment3D } from '../three/EvCarrierTruck3D';
+import { LiveFactoryUnit } from '../three/GigafactoryCampus3D';
 import {
   CAMERA_PRESETS,
+  detectRecommendedQuality,
   getFloorCameraGoal,
   getRoomCameraGoal,
-  getShowroomCarGoal
+  getShowroomCarGoal,
+  QUALITY_CONFIG,
+  QualityLevel
 } from '../three/campusLayout';
 
 interface Office3DViewProps {
@@ -53,6 +76,36 @@ interface Office3DViewProps {
   onOpenGarage: (orderId?: string) => void;
   onInspectCar: (car: CampusCarInfo) => void;
   selectedEmployee: Employee | null;
+  vipPanelOpen: boolean;
+  onSetVipPanelOpen: (open: boolean) => void;
+  vipState: VipJourneyStateResponse | null;
+  onVipStateChange: (next: VipJourneyStateResponse) => void;
+  vipCameraMode: VipCameraMode;
+  onVipCameraModeChange: (mode: VipCameraMode) => void;
+  vipFireworksActive: boolean;
+  onSetVipFireworksActive: (active: boolean) => void;
+  vipBirthdayPhase: VipBirthdayPhase;
+  onSetVipBirthdayPhase: (phase: VipBirthdayPhase) => void;
+  vipBirthdayPhaseElapsed: number;
+  onSetVipBirthdayPhaseElapsed: (sec: number) => void;
+  vipBirthdayEffectLevel: VipBirthdayEffectLevel;
+  onSetVipBirthdayEffectLevel: (lvl: VipBirthdayEffectLevel) => void;
+  vipTourFocusModel: string;
+  onVipTourCarFocus: (modelCode: string) => void;
+  vipAudioState: VipAudioState;
+  vipComedyMode: boolean;
+  onSetVipComedyMode: (enabled: boolean) => void;
+  vipComedyPhase: VipComedyPhase;
+  onVipComedyPhaseChange: (phase: VipComedyPhase) => void;
+  vipComedyReplayActive: boolean;
+  vipComedyReplayNonce: number;
+  vipComedySkipped: boolean;
+  onReplayVipComedy: () => void;
+  onSkipVipComedy: () => void;
+  onVipAutoAdvance: (nextStage: VipJourneyStage) => void;
+  onVipDriveAwayCompleted: () => void;
+  onRefreshCompanyData: () => void;
+  factoryTourTriggerNonce?: number;
 }
 
 export const Office3DView: React.FC<Office3DViewProps> = ({
@@ -76,27 +129,158 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
   onOpenMeeting,
   onOpenGarage,
   onInspectCar,
-  selectedEmployee
+  selectedEmployee,
+  vipPanelOpen,
+  onSetVipPanelOpen,
+  vipState,
+  onVipStateChange,
+  vipCameraMode,
+  onVipCameraModeChange,
+  vipFireworksActive,
+  onSetVipFireworksActive,
+  vipBirthdayPhase,
+  onSetVipBirthdayPhase,
+  vipBirthdayPhaseElapsed,
+  onSetVipBirthdayPhaseElapsed,
+  vipBirthdayEffectLevel,
+  onSetVipBirthdayEffectLevel,
+  vipTourFocusModel,
+  onVipTourCarFocus,
+  vipAudioState,
+  vipComedyMode,
+  onSetVipComedyMode,
+  vipComedyPhase,
+  onVipComedyPhaseChange,
+  vipComedyReplayActive,
+  vipComedyReplayNonce,
+  vipComedySkipped,
+  onReplayVipComedy,
+  onSkipVipComedy,
+  onVipAutoAdvance,
+  onVipDriveAwayCompleted,
+  onRefreshCompanyData,
+  factoryTourTriggerNonce = 0
 }) => {
   const [activeFloor, setActiveFloor] = useState<number | null>(null);
+  const [prevCameraPreset, setPrevCameraPreset] = useState<CameraPreset>('overview');
   const [facadeVisible, setFacadeVisible] = useState(true);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
   const [showLabels, setShowLabels] = useState(true);
   const [timeMode, setTimeMode] = useState<'day' | 'sunset' | 'night'>('day');
-  const [quality, setQuality] = useState<'low' | 'medium' | 'high'>('high');
+  const [quality, setQuality] = useState<QualityLevel>('balanced');
+  const [autoQuality, setAutoQuality] = useState<boolean>(true);
+  const [autoQualityNotice, setAutoQualityNotice] = useState<string | null>(null);
+  const [recommended] = useState<QualityLevel>(() => detectRecommendedQuality());
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('overview');
   const [selectedCar, setSelectedCar] = useState<CampusCarInfo | null>(null);
+  const [factoryOpen, setFactoryOpen] = useState(false);
+  const [factoryData, setFactoryData] = useState<FactoryOverviewData | null>(null);
+
+  // Interactive 10-Stage EV Production Factory Tour state!
+  const [factoryTourOpen, setFactoryTourOpen] = useState(false);
+  const [factoryTourStage, setFactoryTourStage] = useState(0);
+  const [factoryTourPaused, setFactoryTourPaused] = useState(false);
+  const [factoryTourCameraMode, setFactoryTourCameraMode] = useState<'auto' | 'overview' | 'manual'>('auto');
+  const [factoryTourFinished, setFactoryTourFinished] = useState(false);
+
+  const loadFactoryOverview = async (): Promise<FactoryOverviewData | null> => {
+    try {
+      const r = await fetch('/api/factory/overview');
+      if (!r.ok) return null;
+      const d: FactoryOverviewData = await r.json();
+      setFactoryData(d);
+      return d;
+    } catch {
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    loadFactoryOverview();
+  }, []);
+
+  const launchFactoryProductionTour = () => {
+    setActiveFloor(null);
+    setSelectedRoom(null);
+    setSelectedCar(null);
+    onSetVipPanelOpen(false);
+    setFactoryTourOpen(true);
+    setFactoryTourFinished(false);
+    setFactoryTourPaused(false);
+    setFactoryTourCameraMode('auto');
+    setCameraGoal(null);
+    setFactoryTourStage(1);
+    loadFactoryOverview();
+  };
+
+  useEffect(() => {
+    if (factoryTourTriggerNonce > 0) {
+      launchFactoryProductionTour();
+    }
+  }, [factoryTourTriggerNonce]);
+
+  const warehouseUnits: LiveFactoryUnit[] = useMemo(
+    () => (factoryData?.units || []).filter((u) => u.status === 'warehouse'),
+    [factoryData]
+  );
+  const activeShipment: ActiveShipment3D | null = useMemo(() => {
+    const activeShipmentObj = (factoryData?.shipments || []).find((s) =>
+      ['loading', 'in_transit', 'unloading', 'interrupted'].includes(s.status)
+    );
+    return activeShipmentObj
+      ? {
+          id: activeShipmentObj.id,
+          shipmentCode: activeShipmentObj.shipmentCode,
+          status: activeShipmentObj.status as ActiveShipment3D['status'],
+          units: (factoryData?.units || []).filter((u) => activeShipmentObj.unitIds.includes(u.id))
+        }
+      : null;
+  }, [factoryData]);
+
   const [cameraGoal, setCameraGoal] = useState<{
     position: [number, number, number];
     target: [number, number, number];
   } | null>(null);
 
-  const focusRoom = (room: Room) => {
+  const focusRoom = useCallback((room: Room) => {
     setSelectedRoom(room);
     setSelectedCar(null);
     setActiveFloor(room.floor);
     setCameraGoal(getRoomCameraGoal(room));
-  };
+  }, []);
+
+  const handleSelectCar = useCallback((car: CampusCarInfo) => {
+    setSelectedCar(car);
+    setSelectedRoom(null);
+    setCameraGoal(getShowroomCarGoal(car.position));
+  }, []);
+
+  const handleSelectEmployee3D = useCallback(
+    (emp: Employee) => {
+      const rm = rooms.find((r) => r.id === emp.roomId);
+      if (rm) focusRoom(rm);
+      onSelectEmployee(emp);
+    },
+    [rooms, focusRoom, onSelectEmployee]
+  );
+
+  const handleClearCameraGoal = useCallback(() => setCameraGoal(null), []);
+  const handleFactoryTourStageComplete = useCallback((st: number) => {
+    if (st === 10) setFactoryTourFinished(true);
+  }, []);
+  const handleFactoryTourCameraUserTakeover = useCallback(() => setFactoryTourCameraMode('manual'), []);
+  const handleVipCameraUserTakeover = useCallback(() => onVipCameraModeChange('paused'), [onVipCameraModeChange]);
+
+  const handleAutoQualityChange = useCallback((next: QualityLevel, notice: string) => {
+    setQuality(next);
+    setAutoQualityNotice(notice);
+  }, []);
+
+  useEffect(() => {
+    if (!autoQualityNotice) return;
+    const t = window.setTimeout(() => setAutoQualityNotice(null), 4500);
+    return () => window.clearTimeout(t);
+  }, [autoQualityNotice]);
 
   const resetOverview = () => {
     setActiveFloor(null);
@@ -108,20 +292,29 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
   };
 
   const selectFloor = (floor: number | null) => {
+    if (activeFloor === null && floor !== null) {
+      setPrevCameraPreset(cameraPreset);
+    }
     setActiveFloor(floor);
     setSelectedRoom(null);
     setSelectedCar(null);
     if (floor === null) {
-      resetOverview();
+      setFacadeVisible(true);
+      setCameraPreset('overview');
+      setCameraGoal(CAMERA_PRESETS.overview);
     } else {
       setCameraGoal(getFloorCameraGoal(floor));
     }
   };
 
-  const handleSelectCar = (car: CampusCarInfo) => {
-    setSelectedCar(car);
+  const exitFloorMode = () => {
+    setActiveFloor(null);
     setSelectedRoom(null);
-    setCameraGoal(getShowroomCarGoal(car.position));
+    setSelectedCar(null);
+    setFacadeVisible(true);
+    const restorePreset = prevCameraPreset || 'overview';
+    setCameraPreset(restorePreset);
+    setCameraGoal(CAMERA_PRESETS[restorePreset] || CAMERA_PRESETS.overview);
   };
 
   useEffect(() => {
@@ -149,127 +342,209 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
     }
   }, [externalPreset]);
 
+  // Auto-open Floor 2 Boardroom cutaway whenever Company Meeting is active so Chairman & all 43 staff are 100% visible!
+  useEffect(() => {
+    if (meetingPhase === 'summoning' || meetingPhase === 'ongoing' || meetingPhase === 'paused') {
+      setActiveFloor(2);
+      setFacadeVisible(false);
+    } else if (meetingPhase === 'idle') {
+      setFacadeVisible(true);
+    }
+  }, [meetingPhase]);
+
+  // Ensure Floor 1 Showroom & Outdoor VIP Delivery Stage / Comedy Boulevard are unobstructed!
+  useEffect(() => {
+    const st = vipState?.journey?.stage;
+    if ((st && st !== 'idle' && st !== 'completed') || vipComedyReplayActive) {
+      if (activeFloor === 2) setActiveFloor(null);
+      if (!facadeVisible) setFacadeVisible(true);
+    }
+  }, [vipState?.journey?.stage, vipComedyReplayActive]);
+
   const roomEmployees = selectedRoom ? employees.filter((e) => e.roomId === selectedRoom.id) : [];
 
   return (
-    <div className={isFullscreen ? 'fixed inset-0 z-30 flex h-screen w-screen flex-col bg-[#071022]' : 'flex flex-col h-[calc(100vh-7rem)] gap-4'}>
-      {/* Top 3D Control Toolbar (compact minimal overlay when in Fullscreen Panorama mode!) */}
-      {isFullscreen ? (
-        <div className="absolute left-4 top-4 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-[#D4AF37]/60 bg-[#071022]/85 px-3 py-2 text-white shadow-2xl backdrop-blur-md">
-          {([
-            ['citywide', 'Toàn thành phố'],
-            ['overview', 'Khuôn viên'],
-            ['building', 'Tòa nhà'],
-            ['boardroom', 'Phòng họp'],
-            ['showroom', 'Showroom'],
-            ['garage', 'Gara']
-          ] as Array<[CameraPreset, string]>).map(([preset, label]) => (
-            <button
-              key={preset}
-              onClick={() => { setCameraPreset(preset); setCameraGoal(CAMERA_PRESETS[preset]); }}
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                cameraPreset === preset ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0B1730]' : 'border-white/20 bg-white/10 text-white hover:border-[#D4AF37]'
+    <div
+      className={
+        isFullscreen
+          ? 'flex flex-1 min-h-0 w-full flex-col overflow-hidden bg-[#07111F]'
+          : 'flex flex-col h-[calc(100vh-7rem)] gap-4'
+      }
+    >
+      {/* Unified Top 3D Control Bars — ALWAYS VISIBLE ABOVE 3D VIEWPORT (Compact & Scrollable in Fullscreen, Never Covering 3D!) */}
+      <div
+        className={
+          isFullscreen
+            ? 'shrink-0 border-b border-cyan-500/25 bg-[#081326]/95 px-3 py-1.5 space-y-1.5 shadow-md'
+            : 'flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3 shadow-sm'
+        }
+      >
+        {/* Row 1: Floor Views + Feature Controls + Fullscreen Toggle / Exit */}
+        <div
+          className={
+            isFullscreen
+              ? 'flex items-center gap-1.5 overflow-x-auto pb-0.5'
+              : 'flex flex-wrap items-center justify-between gap-2 w-full'
+          }
+        >
+          <div className={`flex items-center gap-1.5 ${isFullscreen ? 'shrink-0' : 'flex-wrap'}`}>
+            <span
+              className={`text-xs font-bold flex items-center gap-1 mr-0.5 whitespace-nowrap ${
+                isFullscreen ? 'text-[#FDE68A]' : 'text-[#9A7412]'
               }`}
             >
-              {label}
+              <Layers className="h-3.5 w-3.5" />
+              Xem tầng:
+            </span>
+            <button
+              onClick={() => selectFloor(null)}
+              className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition border whitespace-nowrap ${
+                activeFloor === null
+                  ? 'bg-[#0B1730] text-[#F3D46B] border-[#D4AF37] shadow-sm'
+                  : isFullscreen
+                  ? 'bg-[#101E32] text-slate-200 border-cyan-500/25 hover:border-[#D4AF37]'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#D4AF37]'
+              }`}
+            >
+              TỔNG THỂ
             </button>
-          ))}
-          <button
-            onClick={onStartCompanyMeeting}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-[11px] font-extrabold text-white hover:bg-rose-500"
-          >
-            <Mic className="h-3.5 w-3.5" /> HỌP TOÀN CÔNG TY
-          </button>
-          <button
-            onClick={onToggleFullscreen}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#22D3EE] px-3 py-1 text-[11px] font-extrabold text-[#071022]"
-          >
-            <Minimize2 className="h-3.5 w-3.5" /> Thoát toàn màn hình (ESC)
-          </button>
+            <button
+              onClick={() => selectFloor(1)}
+              className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition border whitespace-nowrap ${
+                activeFloor === 1
+                  ? 'bg-cyan-400 text-[#0B1730] border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.35)]'
+                  : 'bg-[#0B1728] text-cyan-200 border-cyan-500/35 hover:border-cyan-400'
+              }`}
+            >
+              TẦNG 1 – SHOWROOM
+            </button>
+            <button
+              onClick={() => selectFloor(2)}
+              className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition border whitespace-nowrap ${
+                activeFloor === 2
+                  ? 'bg-[#D4AF37] text-[#0B1730] border-[#D4AF37] shadow-[0_0_12px_rgba(212,175,55,0.45)]'
+                  : 'bg-[#0B1728] text-[#FDE68A] border-[#D4AF37]/45 hover:border-[#D4AF37]'
+              }`}
+            >
+              TẦNG 2 – VĂN PHÒNG
+            </button>
+            {activeFloor !== null && (
+              <button
+                onClick={exitFloorMode}
+                className="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition border border-rose-400 bg-rose-600 text-white hover:bg-rose-500 shadow-sm whitespace-nowrap"
+              >
+                THOÁT XEM TẦNG
+              </button>
+            )}
+          </div>
+
+          <div className={`flex items-center gap-1.5 ${isFullscreen ? 'shrink-0 ml-auto' : 'flex-wrap'}`}>
+            <button
+              onClick={() => setFacadeVisible((v) => !v)}
+              className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition whitespace-nowrap ${
+                facadeVisible
+                  ? isFullscreen
+                    ? 'bg-[#101E32] text-slate-100 border-cyan-500/30 hover:border-[#D4AF37]'
+                    : 'bg-slate-50 text-[#0B1730] border-slate-200 hover:border-[#D4AF37]'
+                  : 'bg-[#0B1730] text-[#22D3EE] border-[#22D3EE]'
+              }`}
+            >
+              {facadeVisible ? <Building2 className="h-3.5 w-3.5 text-[#38BDF8]" /> : <ScanEye className="h-3.5 w-3.5 text-[#22D3EE]" />}
+              {facadeVisible ? 'Ẩn mặt tiền (Cắt lớp)' : 'Hiện mặt kính'}
+            </button>
+            <button
+              onClick={() => setShowLabels((v) => !v)}
+              className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition whitespace-nowrap ${
+                isFullscreen
+                  ? 'bg-[#101E32] text-slate-100 border-cyan-500/30 hover:border-[#D4AF37]'
+                  : 'bg-slate-50 text-[#0B1730] border-slate-200 hover:border-[#D4AF37]'
+              }`}
+            >
+              {showLabels ? <Eye className="h-3.5 w-3.5 text-[#D4AF37]" /> : <EyeOff className="h-3.5 w-3.5" />}
+              {showLabels ? 'Ẩn nhãn' : 'Hiện nhãn'}
+            </button>
+            <button
+              onClick={() => setFactoryOpen(true)}
+              className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-emerald-400/60 bg-emerald-600 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm hover:bg-emerald-500 transition whitespace-nowrap"
+            >
+              <Factory className="h-3.5 w-3.5" />
+              NHÀ MÁY & VẬN CHUYỂN
+            </button>
+            <button
+              onClick={launchFactoryProductionTour}
+              className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#00D4FF] to-[#2563EB] px-2.5 py-1 text-[11px] font-black text-white shadow-[0_0_14px_rgba(0,212,255,0.4)] hover:brightness-110 transition whitespace-nowrap"
+            >
+              <Clapperboard className="h-3.5 w-3.5" />
+              GIỚI THIỆU QUY TRÌNH SẢN XUẤT Ô TÔ ĐIỆN
+            </button>
+            <button
+              onClick={() => onSetVipPanelOpen(!vipPanelOpen)}
+              className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold border shadow-sm transition whitespace-nowrap ${
+                vipPanelOpen
+                  ? 'bg-[#D4AF37] text-[#07111F] border-[#D4AF37]'
+                  : 'bg-gradient-to-r from-[#0B1730] to-[#1A2F54] text-[#FDE68A] border-[#D4AF37]/80 hover:brightness-110'
+              }`}
+            >
+              <Crown className="h-3.5 w-3.5" />
+              KHÁCH HÀNG VIP
+            </button>
+            <button
+              onClick={onStartCompanyMeeting}
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-gradient-to-r from-rose-600 to-amber-500 text-white shadow-sm hover:brightness-110 transition whitespace-nowrap"
+            >
+              <Mic className="h-3.5 w-3.5" />
+              HỌP TẤT CẢ NHÂN VIÊN
+            </button>
+            <button
+              onClick={onToggleFullscreen}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-extrabold border shadow-sm transition whitespace-nowrap ${
+                isFullscreen
+                  ? 'bg-[#22D3EE] text-[#071022] border-cyan-300 hover:brightness-110'
+                  : 'bg-[#0B1730] text-[#22D3EE] border-[#22D3EE]/60 hover:bg-[#132548]'
+              }`}
+            >
+              {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              {isFullscreen ? 'Thoát toàn màn hình (ESC)' : 'TOÀN CẢNH TOÀN MÀN HÌNH'}
+            </button>
+            <button
+              onClick={() => {
+                if (isFullscreen) {
+                  onToggleFullscreen();
+                } else {
+                  resetOverview();
+                }
+              }}
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-gradient-to-r from-[#D4AF37] to-[#E8C55A] text-[#0B1730] border border-[#D4AF37] shadow-sm hover:brightness-105 transition whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Trở về toàn cảnh
+            </button>
+          </div>
         </div>
-      ) : (
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-[#9A7412] flex items-center gap-1.5 mr-2">
-            <Layers className="h-4 w-4" />
-            Chọn tầng:
+
+        {/* Row 2: Camera Presets + Time of Day + Graphics Quality + Quick Room/Garage */}
+        <div
+          className={
+            isFullscreen
+              ? 'flex w-full items-center gap-1.5 overflow-x-auto border-t border-cyan-500/15 pt-1.5'
+              : 'flex w-full flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5'
+          }
+        >
+          <span className={`shrink-0 text-[11px] font-bold ${isFullscreen ? 'text-cyan-300' : 'text-slate-500'}`}>
+            Góc nhìn:
           </span>
-          <button
-            onClick={() => selectFloor(null)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition border ${
-              activeFloor === null
-                ? 'bg-[#0B1730] text-[#F3D46B] border-[#D4AF37]'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-[#D4AF37]'
-            }`}
-          >
-            Toàn tòa nhà
-          </button>
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((f) => (
-            <button
-              key={f}
-              onClick={() => selectFloor(f)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition border ${
-                activeFloor === f
-                  ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.3)]'
-                  : 'bg-[#0B1728] text-slate-300 border-cyan-500/25 hover:border-cyan-400'
-              }`}
-            >
-              T{f}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setFacadeVisible((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
-              facadeVisible
-                ? 'bg-slate-50 text-[#0B1730] border-slate-200 hover:border-[#D4AF37]'
-                : 'bg-[#0B1730] text-[#22D3EE] border-[#22D3EE]'
-            }`}
-          >
-            {facadeVisible ? <Building2 className="h-3.5 w-3.5 text-[#0284C7]" /> : <ScanEye className="h-3.5 w-3.5 text-[#22D3EE]" />}
-            {facadeVisible ? 'Ẩn mặt tiền (Cắt lớp)' : 'Hiện mặt kính'}
-          </button>
-          <button
-            onClick={() => setShowLabels((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-50 text-[#0B1730] border border-slate-200 hover:border-[#D4AF37]"
-          >
-            {showLabels ? <Eye className="h-3.5 w-3.5 text-[#D4AF37]" /> : <EyeOff className="h-3.5 w-3.5" />}
-            {showLabels ? 'Ẩn nhãn' : 'Hiện nhãn'}
-          </button>
-          <button
-            onClick={onStartCompanyMeeting}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold bg-gradient-to-r from-rose-600 to-amber-500 text-white shadow-sm hover:brightness-110 transition"
-          >
-            <Mic className="h-3.5 w-3.5" />
-            HỌP TOÀN CÔNG TY
-          </button>
-          <button
-            onClick={onToggleFullscreen}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold bg-[#0B1730] text-[#22D3EE] border border-[#22D3EE]/60 shadow-sm hover:bg-[#132548] transition"
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-            TOÀN CẢNH TOÀN MÀN HÌNH
-          </button>
-          <button
-            onClick={resetOverview}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-[#D4AF37] to-[#E8C55A] text-[#0B1730] border border-[#D4AF37] shadow-sm hover:brightness-105 transition"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Trở về toàn cảnh
-          </button>
-        </div>
-
-        <div className="flex w-full flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
-          <span className="text-[11px] font-bold text-slate-500">Góc nhìn:</span>
           {([
-            ['overview', 'Toàn cảnh'],
-            ['cinematic', 'Điện ảnh'],
-            ['building', 'Tòa nhà'],
-            ['showroom', 'Showroom'],
-            ['garage', 'Gara'],
-            ['street', 'Đường phố'],
+            ['overview', 'Toàn cảnh 2 khu'],
+            ['citywide', 'Toàn cảnh Đô thị'],
+            ['hq_front', 'Chính diện HQ'],
+            ['hq_angle', 'Góc 45° HQ'],
+            ['hq_aerial', 'Trên cao HQ'],
+            ['showroom', 'Showroom EV'],
+            ['factory_front', 'Nhà máy EV'],
+            ['park', 'Công viên'],
+            ['street', 'Phố đi bộ'],
+            ['avenue_night', 'Đại lộ Đêm'],
+            ['downtown', 'Trung tâm Tài chính'],
             ['free', 'Tự do']
           ] as Array<[CameraPreset, string]>).map(([preset, label]) => (
             <button
@@ -282,16 +557,20 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
                   setSelectedRoom(null);
                 }
               }}
-              className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+              className={`shrink-0 rounded-lg border px-2 py-0.5 text-[11px] font-bold transition whitespace-nowrap ${
                 cameraPreset === preset
                   ? 'border-[#D4AF37] bg-[#0B1730] text-[#F3D46B]'
+                  : isFullscreen
+                  ? 'border-cyan-500/20 bg-[#101E32] text-slate-200 hover:border-[#D4AF37]'
                   : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-[#D4AF37]'
               }`}
             >
               {label}
             </button>
           ))}
-          <span className="ml-2 text-[11px] font-bold text-slate-500">Thời gian:</span>
+          <span className={`shrink-0 ml-1 text-[11px] font-bold ${isFullscreen ? 'text-cyan-300' : 'text-slate-500'}`}>
+            Thời gian:
+          </span>
           {([
             ['day', Sun, 'Ban ngày'],
             ['sunset', Sunset, 'Hoàng hôn'],
@@ -300,9 +579,11 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
             <button
               key={mode}
               onClick={() => setTimeMode(mode)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold ${
+              className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${
                 timeMode === mode
                   ? 'border-[#D4AF37] bg-[#FFF7DC] text-[#8A6811]'
+                  : isFullscreen
+                  ? 'border-cyan-500/20 bg-[#101E32] text-slate-200 hover:border-[#D4AF37]'
                   : 'border-slate-200 bg-slate-50 text-slate-600'
               }`}
             >
@@ -310,40 +591,74 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
               {label}
             </button>
           ))}
-          <span className="ml-2 text-[11px] font-bold text-slate-500">Chất lượng:</span>
-          {(['low', 'medium', 'high'] as const).map((level) => (
+          <span className={`shrink-0 ml-1 text-[11px] font-bold ${isFullscreen ? 'text-cyan-300' : 'text-slate-400'}`}>
+            Đồ họa:
+          </span>
+          {(['performance', 'balanced', 'ultra'] as const).map((level) => (
             <button
               key={level}
-              onClick={() => setQuality(level)}
-              className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
+              onClick={() => {
+                setQuality(level);
+                setAutoQuality(false);
+                setAutoQualityNotice(null);
+              }}
+              title={`${QUALITY_CONFIG[level].shortDesc}${recommended === level ? ' · Khuyên dùng cho máy này' : ''}`}
+              className={`shrink-0 rounded-lg border px-2 py-0.5 text-[10px] font-extrabold tracking-wide transition whitespace-nowrap ${
                 quality === level
-                  ? 'border-[#D4AF37] bg-[#0B1730] text-[#F3D46B]'
-                  : 'border-slate-200 bg-slate-50 text-slate-600'
+                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 shadow-[0_0_10px_rgba(34,211,238,0.25)]'
+                  : isFullscreen
+                  ? 'border-cyan-500/20 bg-[#101E32] text-slate-300 hover:border-cyan-400'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-cyan-400'
               }`}
             >
-              {level === 'high' ? 'Cao' : level === 'medium' ? 'Trung bình' : 'Tiết kiệm'}
+              {QUALITY_CONFIG[level].label}
+              {recommended === level ? ' ★' : ''}
             </button>
           ))}
           <button
+            onClick={() => setAutoQuality((v) => !v)}
+            title="Tự động hạ/nâng mức đồ họa theo FPS thực tế (có độ trễ chống nhấp nháy)"
+            className={`shrink-0 rounded-lg border px-2 py-0.5 text-[10px] font-extrabold transition whitespace-nowrap ${
+              autoQuality
+                ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.22)]'
+                : isFullscreen
+                ? 'border-slate-600 bg-[#101E32] text-slate-400 hover:border-slate-400'
+                : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-400'
+            }`}
+          >
+            Tự động FPS: {autoQuality ? 'BẬT' : 'TẮT'}
+          </button>
+          <button
             onClick={onOpenMeeting}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+            className="shrink-0 ml-auto inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 whitespace-nowrap"
           >
             <Monitor className="h-3.5 w-3.5" /> Phòng họp
           </button>
           <button
             onClick={() => onOpenGarage()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-1 text-[11px] font-bold text-orange-800 hover:bg-orange-100"
+            className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-orange-300 bg-orange-50 px-2.5 py-0.5 text-[11px] font-bold text-orange-800 hover:bg-orange-100 whitespace-nowrap"
           >
             <Wrench className="h-3.5 w-3.5" /> Gara Service
           </button>
         </div>
       </div>
-      )}
 
-      {/* Main 3D Viewport + Side Room Directory */}
-      <div className={isFullscreen ? 'relative flex-1 h-full w-full' : 'flex-1 grid grid-cols-1 lg:grid-cols-4 gap-4 min-h-0'}>
-        {/* 3D Canvas */}
-        <div className={isFullscreen ? 'h-full w-full relative bg-[#071022]' : 'lg:col-span-3 relative rounded-2xl border border-[#D4AF37]/40 overflow-hidden shadow-md min-h-[460px] bg-[#0B1730]'}>
+      {/* Main 3D Viewport + Side Room Directory (Right Panel COMPLETELY HIDDEN in Expanded Fullscreen Mode!) */}
+      <div
+        className={
+          isFullscreen
+            ? 'relative flex-1 min-h-0 w-full overflow-hidden'
+            : 'flex-1 grid grid-cols-1 lg:grid-cols-4 gap-4 min-h-0'
+        }
+      >
+        {/* 3D Canvas — Expands to 100% width & remaining viewport height with ZERO wasted margins! */}
+        <div
+          className={
+            isFullscreen
+              ? 'h-full w-full relative overflow-hidden bg-[#071022]'
+              : 'lg:col-span-3 relative rounded-2xl border border-[#D4AF37]/40 overflow-hidden shadow-md min-h-[460px] bg-[#0B1730]'
+          }
+        >
           <BuildingScene3D
             rooms={rooms}
             employees={employees}
@@ -358,21 +673,107 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
             showLabels={showLabels}
             timeMode={timeMode}
             quality={quality}
+            autoQuality={autoQuality}
+            recommendedQuality={recommended}
+            onAutoQualityChange={handleAutoQualityChange}
             cameraPreset={cameraPreset}
             meetingPhase={meetingPhase}
             speakingEmployeeId={speakingEmployeeId}
             chairmanSpeaking={chairmanSpeaking}
+            warehouseUnits={warehouseUnits}
+            activeShipment={activeShipment}
+            factoryTourStage={factoryTourStage}
+            factoryTourPaused={factoryTourPaused}
+            factoryTourCameraMode={factoryTourCameraMode}
+            onFactoryTourStageComplete={handleFactoryTourStageComplete}
+            onFactoryTourCameraUserTakeover={handleFactoryTourCameraUserTakeover}
+            vipJourney={vipState?.journey || null}
+            vipSalesEmployee={vipState?.salesEmployee || null}
+            vipCameraMode={vipCameraMode}
+            vipFireworksActive={vipFireworksActive}
+            vipSpeakingSpeaker={vipAudioState.isSpeaking ? vipAudioState.currentLine?.speaker || null : null}
+            vipBirthdayPhase={vipBirthdayPhase}
+            vipBirthdayPhaseElapsed={vipBirthdayPhaseElapsed}
+            vipBirthdayEffectLevel={vipBirthdayEffectLevel}
+            vipComedyMode={vipComedyMode}
+            vipComedyReplayActive={vipComedyReplayActive}
+            vipComedyReplayNonce={vipComedyReplayNonce}
+            vipComedySkipped={vipComedySkipped}
+            onVipAutoAdvance={onVipAutoAdvance}
+            onVipDriveAwayCompleted={onVipDriveAwayCompleted}
+            onVipTourCarFocus={onVipTourCarFocus}
+            onVipComedyPhaseChange={onVipComedyPhaseChange}
+            onVipCameraUserTakeover={handleVipCameraUserTakeover}
             onSelectRoom={focusRoom}
-            onSelectEmployee={(emp) => {
-              const rm = rooms.find((r) => r.id === emp.roomId);
-              if (rm) focusRoom(rm);
-              onSelectEmployee(emp);
-            }}
+            onSelectEmployee={handleSelectEmployee3D}
             onSelectCar={handleSelectCar}
             onOpenGarage={onOpenGarage}
             onNavStateChange={onNavStateChange}
-            onClearCameraGoal={() => setCameraGoal(null)}
+            onClearCameraGoal={handleClearCameraGoal}
           />
+
+          <FactoryTourPanel
+            open={factoryTourOpen}
+            onClose={() => {
+              setFactoryTourOpen(false);
+              setFactoryTourStage(0);
+              setFactoryTourFinished(false);
+            }}
+            stage={factoryTourStage}
+            paused={factoryTourPaused}
+            cameraMode={factoryTourCameraMode}
+            finishedOutro={factoryTourFinished}
+            factoryData={factoryData}
+            audioState={vipAudioState}
+            onSetStage={(s) => {
+              setCameraGoal(null);
+              setFactoryTourStage(s);
+            }}
+            onSetPaused={setFactoryTourPaused}
+            onSetCameraMode={(m) => {
+              setCameraGoal(null);
+              setFactoryTourCameraMode(m);
+            }}
+            onSetFinishedOutro={setFactoryTourFinished}
+            onRefreshFactoryData={loadFactoryOverview}
+            onRefreshCompanyData={onRefreshCompanyData}
+          />
+
+          <VipJourneyPanel
+            open={vipPanelOpen}
+            onClose={() => onSetVipPanelOpen(false)}
+            vipState={vipState}
+            onVipStateChange={onVipStateChange}
+            cameraMode={vipCameraMode}
+            onCameraModeChange={(m) => {
+              setCameraGoal(null);
+              onVipCameraModeChange(m);
+            }}
+            onResetInitialCamera={resetOverview}
+            fireworksActive={vipFireworksActive}
+            onSetFireworksActive={onSetVipFireworksActive}
+            birthdayPhase={vipBirthdayPhase}
+            onSetBirthdayPhase={onSetVipBirthdayPhase}
+            birthdayPhaseElapsed={vipBirthdayPhaseElapsed}
+            onSetBirthdayPhaseElapsed={onSetVipBirthdayPhaseElapsed}
+            birthdayEffectLevel={vipBirthdayEffectLevel}
+            onSetBirthdayEffectLevel={onSetVipBirthdayEffectLevel}
+            tourFocusModel={vipTourFocusModel}
+            audioState={vipAudioState}
+            comedyMode={vipComedyMode}
+            onSetComedyMode={onSetVipComedyMode}
+            comedyPhase={vipComedyPhase}
+            comedyReplayActive={vipComedyReplayActive}
+            onReplayComedy={onReplayVipComedy}
+            onSkipComedy={onSkipVipComedy}
+            onRefreshCompanyData={onRefreshCompanyData}
+          />
+
+          {autoQualityNotice && (
+            <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 rounded-xl border border-emerald-400/50 bg-[#07111F]/92 px-3 py-1.5 text-[11px] font-bold text-emerald-200 shadow-lg backdrop-blur">
+              ⚡ {autoQualityNotice}
+            </div>
+          )}
 
           <div className="pointer-events-none absolute bottom-3 left-3 rounded-xl bg-white/90 backdrop-blur border border-slate-200 px-3 py-1.5 text-[11px] font-medium text-[#0B1730] shadow-sm">
             Kéo chuột xoay 360° · Cuộn để phóng to/thu nhỏ · Click phòng, nhân viên hoặc xe showroom để tương tác
@@ -436,7 +837,7 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
           )}
 
           {selectedCar && (
-            <div className="absolute right-3 top-3 w-64 rounded-xl border border-[#D4AF37]/70 bg-[#0B1730]/95 p-3.5 text-white shadow-xl backdrop-blur-md">
+            <div className="absolute right-3 top-12 z-20 w-64 rounded-xl border border-[#D4AF37]/70 bg-[#0B1730]/95 p-3.5 text-white shadow-xl backdrop-blur-md">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#F3D46B]">
                   <CarFront className="h-3.5 w-3.5" />
@@ -474,13 +875,13 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
           )}
         </div>
 
-        {/* 18 Rooms Directory (hidden in Fullscreen Panorama mode) */}
+        {/* 2-Floor HQ Directory (T1 Showroom + All 17 T2 Offices!) */}
         {!isFullscreen && (
         <div className="rounded-2xl bg-white border border-slate-200 p-3.5 flex flex-col min-h-0 shadow-sm">
           <div className="flex items-center justify-between mb-2.5">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0B1730] flex items-center gap-1.5">
               <DoorOpen className="h-4 w-4 text-[#D4AF37]" />
-              18 Khu vực Tòa nhà
+              Sơ đồ Trụ sở 2 tầng
             </h3>
             <span className="text-[11px] text-slate-500 font-semibold">{rooms.length} phòng</span>
           </div>
@@ -522,6 +923,18 @@ export const Office3DView: React.FC<Office3DViewProps> = ({
         </div>
         )}
       </div>
+
+      <FactoryControlModal
+        open={factoryOpen}
+        onClose={() => setFactoryOpen(false)}
+        onDataChange={(d) => setFactoryData(d)}
+        onStartProductionTour={launchFactoryProductionTour}
+        onFollowTruck={() => {
+          setActiveFloor(null);
+          setCameraPreset('free');
+          setCameraGoal({ position: [0, 22, 86], target: [0, 2.5, 50] });
+        }}
+      />
     </div>
   );
 };

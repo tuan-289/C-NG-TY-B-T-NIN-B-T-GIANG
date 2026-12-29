@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { MessageSquare, MapPin, Sparkles, Activity, UserPlus } from 'lucide-react';
-import { api } from '../../api';
-import { Department, Employee, Room } from '../../types';
+import { api, hasUserPermission } from '../../api';
+import { AuthUser, Department, Employee, Room } from '../../types';
 
 interface EmployeesViewProps {
   employees: Employee[];
   rooms: Room[];
   departments: Department[];
+  currentUser?: AuthUser | null;
   onSelectEmployee: (emp: Employee) => void;
   onLocateIn3D: (emp: Employee) => void;
   onRefresh: () => Promise<void>;
@@ -18,6 +19,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   employees,
   rooms,
   departments,
+  currentUser,
   onSelectEmployee,
   onLocateIn3D,
   onRefresh
@@ -31,6 +33,10 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [skill2Name, setSkill2Name] = useState('');
   const [gender, setGender] = useState<'male' | 'female'>('male');
   const [saving, setSaving] = useState(false);
+
+  const canCreateEmployee = hasUserPermission(currentUser, 'employees:create');
+  const leaders = employees.filter((e) => e.staffCategory === 'leadership' || e.id === 'emp-chairman' || e.id === 'emp-vice-chairman');
+  const staffList = employees.filter((e) => !leaders.some((l) => l.id === e.id));
 
   const handleAddEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,20 +69,85 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-[#0B1730]">
-            Đội ngũ {employees.length} Nhân viên AI ANH TUẤN AUTO
+            Ban Lãnh Đạo ({leaders.length}) & Đội ngũ {staffList.length} Nhân viên NGUYỄN ANH TUẤN MOTORS
           </h1>
           <p className="text-xs text-slate-600">
-            Mỗi nhân viên sở hữu mô hình 3D hiện đại riêng biệt, 2 kỹ năng chuyên môn (tổng {employees.length * 2} kỹ năng) và khung chat trực tiếp.
+            Chủ tịch: Nguyễn Anh Tuấn · Phó Chủ tịch: Đỗ Chí Hiếu · {staffList.length} nhân sự chính thức (mỗi nhân sự có mô hình 3D, bàn làm việc riêng và khung chat trực tiếp).
           </p>
         </div>
-        <button
-          onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E8C55A] hover:brightness-105 text-[#0B1730] px-4 py-2.5 text-xs font-extrabold shadow-sm transition"
-        >
-          <UserPlus className="h-4 w-4" />
-          Thêm nhân viên AI
-        </button>
+        {canCreateEmployee && (
+          <button
+            onClick={() => setShowForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#E8C55A] hover:brightness-105 text-[#0B1730] px-4 py-2.5 text-xs font-extrabold shadow-sm transition"
+          >
+            <UserPlus className="h-4 w-4" />
+            Thêm nhân viên AI
+          </button>
+        )}
       </div>
+
+      {/* Ban Lãnh Đạo Cấp Cao */}
+      {leaders.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-[#FDE68A]">
+            Ban Lãnh Đạo Tập Đoàn ({leaders.length})
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {leaders.map((emp) => {
+              const isChair = emp.id === 'emp-chairman' || emp.accessRole === 'chairman';
+              return (
+                <div
+                  key={emp.id}
+                  className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 shadow-md ${
+                    isChair
+                      ? 'border-[#D4AF37]/80 bg-gradient-to-br from-[#0B1730] to-[#172844] text-white'
+                      : 'border-cyan-400/70 bg-gradient-to-br from-[#0A1E33] to-[#12304D] text-white'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="h-12 w-12 rounded-xl flex items-center justify-center font-extrabold text-sm text-[#0B1730] border border-white/40 shadow"
+                        style={{ backgroundColor: emp.avatarColor }}
+                      >
+                        {isChair ? '👑' : '⭐'}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-base font-extrabold text-white">{emp.name}</h3>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/15 text-cyan-200">{emp.code}</span>
+                        </div>
+                        <p className={`text-xs font-extrabold ${isChair ? 'text-[#FDE68A]' : 'text-cyan-300'}`}>{emp.role}</p>
+                        <p className="text-[11px] text-slate-300">{emp.roomName} · Tầng {emp.floor}</p>
+                      </div>
+                    </div>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${isChair ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#FDE68A]' : 'border-cyan-400 bg-cyan-500/20 text-cyan-200'}`}>
+                      {isChair ? 'Quyền tối cao' : 'Quyền phân công'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-200">{emp.currentTask}</p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => onSelectEmployee(emp)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white py-2 text-xs font-bold transition"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      Hồ sơ & Trao đổi
+                    </button>
+                    <button
+                      onClick={() => onLocateIn3D(emp)}
+                      className={`inline-flex items-center justify-center gap-1 rounded-xl px-3.5 py-2 text-xs font-extrabold text-[#0B1730] transition ${isChair ? 'bg-[#D4AF37]' : 'bg-cyan-400'}`}
+                    >
+                      <MapPin className="h-3.5 w-3.5" />
+                      Vào phòng 3D
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {showForm && (
         <form
@@ -149,8 +220,11 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
         </form>
       )}
 
+      <div className="text-xs font-extrabold uppercase tracking-wider text-cyan-300">
+        Danh sách {staffList.length} Nhân viên Tập đoàn
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {employees.map((emp) => (
+        {staffList.map((emp) => (
           <div
             key={emp.id}
             className="rounded-2xl bg-white border border-slate-200 hover:border-[#D4AF37] p-4 flex flex-col justify-between gap-3 transition shadow-sm"

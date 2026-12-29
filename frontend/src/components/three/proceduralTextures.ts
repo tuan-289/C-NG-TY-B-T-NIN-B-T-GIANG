@@ -346,3 +346,115 @@ export function getBillboardTexture(
   textureCache.set(key, tex);
   return tex;
 }
+
+/**
+ * Generates a velvety radial light-pool texture (soft Gaussian falloff) used with
+ * AdditiveBlending on ground decals so 400+ streetlamps, parks & car headlights
+ * wash real luminous pools onto asphalt & sidewalks at ZERO real-time pointLight cost!
+ */
+export function getLightPoolTexture(innerHex: string, midHex: string): THREE.CanvasTexture {
+  const key = `lightpool:${innerHex}:${midHex}`;
+  const cached = textureCache.get(key);
+  if (cached) return cached;
+
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const half = size / 2;
+
+  const grad = ctx.createRadialGradient(half, half, 2, half, half, half);
+  grad.addColorStop(0.0, innerHex);
+  grad.addColorStop(0.32, midHex);
+  grad.addColorStop(0.72, 'rgba(0,0,0,0.08)');
+  grad.addColorStop(1.0, 'rgba(0,0,0,0)');
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Generates a luxury dark charcoal-graphite granite showroom floor texture with
+ * subtle natural mineral veining, honed stone grain, and titanium seam lines
+ * (never flat pitch-black — preserves surface depth & EV reflections!).
+ */
+export function getGraniteFloorTexture(repeatX = 10, repeatY = 6): THREE.CanvasTexture {
+  const key = `granite_graphite:${repeatX}x${repeatY}`;
+  const cached = textureCache.get(key);
+  if (cached) return cached;
+
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  // Rich charcoal-graphite base (NOT pure #000000!)
+  ctx.fillStyle = '#212731';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle deterministic mineral granite speckle & tonal slabs
+  let seed = 4219;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  const step = 128;
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      const v = 29 + Math.floor(rand() * 11);
+      ctx.fillStyle = `rgb(${v}, ${v + 5}, ${v + 12})`;
+      ctx.fillRect(c * step, r * step, step, step);
+    }
+  }
+
+  for (let i = 0; i < 3600; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const light = rand() > 0.55;
+    ctx.fillStyle = light ? 'rgba(180,196,216,0.06)' : 'rgba(10,14,20,0.14)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Delicate natural stone veins
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+  ctx.lineWidth = 1.4;
+  for (let v = 0; v < 12; v++) {
+    ctx.beginPath();
+    let vx = rand() * size;
+    let vy = rand() * size;
+    ctx.moveTo(vx, vy);
+    for (let s = 0; s < 5; s++) {
+      vx += (rand() - 0.35) * 90;
+      vy += (rand() - 0.35) * 75;
+      ctx.lineTo(vx, vy);
+    }
+    ctx.stroke();
+  }
+
+  // Crisp metallic titanium grout joints
+  ctx.strokeStyle = 'rgba(120, 140, 168, 0.24)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= size; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(size, i);
+    ctx.stroke();
+  }
+
+  const tex = configureTexture(canvas, repeatX, repeatY, true);
+  textureCache.set(key, tex);
+  return tex;
+}

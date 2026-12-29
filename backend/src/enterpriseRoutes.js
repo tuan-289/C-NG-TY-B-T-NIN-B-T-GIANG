@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { orchestrateVietnameseCommand } from './aiEngine.js';
+import { requirePermission } from './syncLeadershipAuth.js';
 
 function logActivity(actor, action, targetType, targetId, detail) {
   db.prepare(`
@@ -72,13 +73,22 @@ export function registerEnterpriseRoutes(app) {
     if (!room) return res.status(404).json({ error: 'Không tìm thấy phòng ban' });
 
     const deptId = room.departmentId;
-    const employees = db.prepare(`
-      SELECT e.*, r.name AS roomName, r.floor
-      FROM Employees e
-      JOIN Rooms r ON e.roomId = r.id
-      WHERE e.roomId = ? OR e.departmentId = ?
-      ORDER BY CASE WHEN e.roomId = ? THEN 0 ELSE 1 END, e.code ASC
-    `).all(room.id, deptId, room.id);
+    const isPrivateExecutiveRoom = room.id === 'room-12' || room.id === 'room-11';
+    const employees = isPrivateExecutiveRoom
+      ? db.prepare(`
+          SELECT e.*, r.name AS roomName, r.floor
+          FROM Employees e
+          JOIN Rooms r ON e.roomId = r.id
+          WHERE e.roomId = ?
+          ORDER BY e.code ASC
+        `).all(room.id)
+      : db.prepare(`
+          SELECT e.*, r.name AS roomName, r.floor
+          FROM Employees e
+          JOIN Rooms r ON e.roomId = r.id
+          WHERE e.roomId = ? OR e.departmentId = ?
+          ORDER BY CASE WHEN e.roomId = ? THEN 0 ELSE 1 END, e.code ASC
+        `).all(room.id, deptId, room.id);
 
     const tasks = db.prepare(`
       SELECT t.*, e.name AS assigneeName, e.role AS assigneeRole
@@ -172,7 +182,7 @@ export function registerEnterpriseRoutes(app) {
   });
 
   app.post('/api/meetings', (req, res) => {
-    const { title, meetingType = 'company', departmentId = 'dept-exec', organizerId = 'emp-duy', scheduledAt, agenda = '', participantIds = [] } = req.body;
+    const { title, meetingType = 'company', departmentId = 'dept-exec', organizerId = 'emp-chairman', scheduledAt, agenda = '', participantIds = [] } = req.body;
     if (!title?.trim()) return res.status(400).json({ error: 'Vui lòng nhập tiêu đề cuộc họp' });
 
     const id = `mtg-${Date.now()}`;
@@ -280,16 +290,18 @@ export function registerEnterpriseRoutes(app) {
   });
 
   // === 3B. ALL-HANDS COMPANY MEETING LIVE ORCHESTRATION ===
-  app.post('/api/meetings/company/start', (_req, res) => {
+  app.post('/api/meetings/company/start', requirePermission('meeting:company_start', 'Triệu tập họp toàn công ty'), (req, res) => {
     const id = `mtg-all-${Date.now()}`;
     const now = new Date().toISOString();
     const when = now.slice(0, 16).replace('T', ' ');
-    const emps = db.prepare('SELECT id, name FROM Employees ORDER BY code ASC').all();
+    const emps = db.prepare('SELECT id, name FROM Employees ORDER BY CASE id WHEN \'emp-chairman\' THEN 0 WHEN \'emp-vice-chairman\' THEN 1 ELSE 2 END, code ASC').all();
+    const organizerId = req.authUser?.employeeId || 'emp-chairman';
+    const actorName = req.authUser ? `${req.authUser.title} ${req.authUser.displayName}` : 'Chủ tịch Nguyễn Anh Tuấn';
 
     db.prepare(`
       INSERT INTO Meetings (id, title, meetingType, departmentId, organizerId, scheduledAt, status, agenda, notes, minutes, aiSummary, createdAt)
-      VALUES (?, 'Họp toàn thể nhân viên ANH TUẤN AUTO', 'company', 'dept-exec', 'emp-duy', ?, 'ongoing', 'Họp toàn công ty do Chủ tịch trực tiếp triệu tập và điều hành bằng giọng nói tiếng Việt.', '', '', '', ?)
-    `).run(id, when, now);
+      VALUES (?, 'Họp toàn thể tập đoàn NGUYỄN ANH TUẤN MOTORS', 'company', 'dept-exec', ?, ?, 'ongoing', 'Họp toàn tập đoàn do Chủ tịch Nguyễn Anh Tuấn chủ trì và điều hành bằng giọng nói tiếng Việt.', '', '', '', ?)
+    `).run(id, organizerId, when, now);
 
     const insP = db.prepare(`INSERT INTO MeetingParticipants (meetingId, employeeId, attendance, note) VALUES (?, ?, 'present', '')`);
     const setStatus = db.prepare(`UPDATE Employees SET status = 'Meeting', animationMode = 'walking' WHERE id = ?`);
@@ -300,11 +312,11 @@ export function registerEnterpriseRoutes(app) {
 
     addNotification(
       'info',
-      'Triệu tập họp toàn công ty',
-      `Chủ tịch đã triệu tập ${emps.length} nhân viên về Phòng họp HĐQT (Tầng 4).`,
+      'Triệu tập họp toàn tập đoàn',
+      `${actorName} đã triệu tập ${emps.length} thành viên về Phòng Họp (Tầng 2).`,
       'Ban Lãnh Đạo'
     );
-    logActivity('Chủ tịch', 'Triệu tập họp toàn công ty', 'Meeting', id, `Triệu tập ${emps.length} nhân viên`);
+    logActivity(actorName, 'Triệu tập họp toàn công ty', 'Meeting', id, `Triệu tập ${emps.length} nhân sự`);
 
     res.status(201).json({
       meeting: getEnrichedMeetings().find((m) => m.id === id),
@@ -341,7 +353,7 @@ export function registerEnterpriseRoutes(app) {
     if (code === 'EXEC') {
       const ord = db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(totalVnd),0) AS rev FROM Orders').get();
       const inv = db.prepare('SELECT COALESCE(SUM(quantity),0) AS qty FROM CarInventory').get();
-      reportText = `Báo cáo Chủ tịch! Tôi là ${emp?.name || 'Anh Tuấn'}. Hiện toàn công ty có ${ord.cnt} đơn hàng tổng giá trị ${formatVnd(ord.rev)}, và ${inv.qty} xe đang nằm trong kho sẵn sàng phân phối.`;
+      reportText = `Báo cáo Chủ tịch Nguyễn Anh Tuấn! Tôi là ${emp?.name || 'Đỗ Chí Hiếu'} (${emp?.role || 'Phó Chủ tịch Tập đoàn'}). Hiện toàn tập đoàn có ${ord.cnt} đơn hàng tổng giá trị ${formatVnd(ord.rev)}, và ${inv.qty} xe điện BEV trong kho sẵn sàng bàn giao.`;
     } else if (code === 'SALES') {
       const ord = db.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(totalVnd),0) AS rev FROM Orders').get();
       const bk = db.prepare('SELECT COUNT(*) AS cnt FROM TestDriveBookings').get().cnt;
@@ -693,7 +705,7 @@ export function registerEnterpriseRoutes(app) {
         const when = new Date(Date.now() + 3600_000).toISOString().slice(0, 16).replace('T', ' ');
         db.prepare(`
           INSERT INTO Meetings (id, title, meetingType, departmentId, organizerId, scheduledAt, status, agenda, notes, minutes, aiSummary, createdAt)
-          VALUES (?, 'Cuộc họp khẩn toàn công ty (Voice AI)', 'company', 'dept-exec', 'emp-duy', ?, 'ongoing', 'Khởi tạo trực tiếp qua trợ lý giọng nói.', '', '', '', ?)
+          VALUES (?, 'Cuộc họp khẩn toàn tập đoàn (Voice AI)', 'company', 'dept-exec', 'emp-chairman', ?, 'ongoing', 'Khởi tạo trực tiếp qua trợ lý giọng nói Chủ tịch Nguyễn Anh Tuấn.', '', '', '', ?)
         `).run(id, when, now);
         const emps = db.prepare('SELECT id FROM Employees').all();
         const insP = db.prepare(`INSERT INTO MeetingParticipants (meetingId, employeeId, attendance, note) VALUES (?, ?, 'invited', '')`);

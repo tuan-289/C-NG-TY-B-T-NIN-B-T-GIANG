@@ -1,6 +1,36 @@
+const AUTH_TOKEN_KEY = 'nat_motors_auth_token';
+
+export function getAuthToken(): string {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setAuthToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function hasUserPermission(user: import('./types').AuthUser | null | undefined, perm: string): boolean {
+  if (!user) return true;
+  if (user.roleCode === 'chairman') return true;
+  return user.permissions.includes('admin:all') || user.permissions.includes(perm);
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const token = getAuthToken();
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'X-Auth-Token': token } : {}),
+      ...(options?.headers || {})
+    },
     ...options
   });
   if (!res.ok) {
@@ -165,5 +195,62 @@ export const api = {
     request<import('./types').VoiceCommandResponse>('/api/voice/command', {
       method: 'POST',
       body: JSON.stringify({ transcript })
-    })
+    }),
+
+  // Authentication, Leadership & Role-Based Permissions (RBAC)
+  getLeadership: () => request<import('./types').LeadershipSummary>('/api/leadership'),
+  getAuthMe: () =>
+    request<{
+      authenticated: boolean;
+      isDefaultSession?: boolean;
+      user: import('./types').AuthUser;
+      leadership: import('./types').LeadershipSummary;
+    }>('/api/auth/me'),
+  getAuthAccounts: () => request<import('./types').AuthUser[]>('/api/auth/accounts'),
+  login: (username: string, password: string) =>
+    request<{ token: string; user: import('./types').AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password })
+    }),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  updateUserPermissions: (userId: string, permissions: string[], scopeDescription?: string) =>
+    request<import('./types').AuthUser>(`/api/auth/users/${userId}/permissions`, {
+      method: 'PATCH',
+      body: JSON.stringify({ permissions, scopeDescription })
+    }),
+
+  // VIP Customer Lê Trung Hiếu Purchase Journey APIs
+  getVipJourneyState: () => request<import('./types').VipJourneyStateResponse>('/api/vip-journey/state'),
+  startVipJourney: (salesEmployeeId?: string) =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/start', {
+      method: 'POST',
+      body: JSON.stringify({ salesEmployeeId })
+    }),
+  advanceVipJourney: (nextStage: import('./types').VipJourneyStage) =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/advance', {
+      method: 'POST',
+      body: JSON.stringify({ nextStage })
+    }),
+  pauseVipJourney: () =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/pause', { method: 'POST' }),
+  resumeVipJourney: () =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/resume', { method: 'POST' }),
+  selectVipCar: (payload: { carId: string; customColorName?: string; customHexColor?: string }) =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/select-car', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  signVipContract: () =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/sign-contract', { method: 'POST' }),
+  payVipContract: (paymentMethod: string) =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/pay', {
+      method: 'POST',
+      body: JSON.stringify({ paymentMethod })
+    }),
+  startVipCeremony: () =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/start-ceremony', { method: 'POST' }),
+  completeVipDelivery: () =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/complete-delivery', { method: 'POST' }),
+  resetVipJourney: () =>
+    request<import('./types').VipJourneyStateResponse>('/api/vip-journey/reset', { method: 'POST' })
 };

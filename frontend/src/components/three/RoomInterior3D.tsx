@@ -3,7 +3,6 @@ import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { Room } from '../../types';
 import { getDashboardScreenTexture, getMarbleFloorTexture } from './proceduralTextures';
-import { NormalizedGlbCar } from './CampusCars';
 import { CarModel3D } from './CarModel3D';
 
 interface RoomInterior3DProps {
@@ -11,6 +10,7 @@ interface RoomInterior3DProps {
   isSelected: boolean;
   showLabels: boolean;
   activeFloor: number | null;
+  night?: boolean;
   onSelect: (room: Room) => void;
 }
 
@@ -133,6 +133,7 @@ export const RoomInterior3D: React.FC<RoomInterior3DProps> = ({
   isSelected,
   showLabels,
   activeFloor,
+  night = false,
   onSelect
 }) => {
   const { posX, posY, posZ, width, depth, roomType, accentColor } = room;
@@ -169,7 +170,7 @@ export const RoomInterior3D: React.FC<RoomInterior3DProps> = ({
 
   return (
     <group position={[posX, posY, posZ]}>
-      {/* Room Floor */}
+      {/* Room Floor (subtle warm baked bounce so every office stays clearly visible through glass!) */}
       <mesh
         position={[0, 0.09, 0]}
         receiveShadow
@@ -182,6 +183,8 @@ export const RoomInterior3D: React.FC<RoomInterior3DProps> = ({
         <meshStandardMaterial
           map={roomType === 'lobby' ? lobbyMarble : undefined}
           color={isSelected ? '#DBEAFE' : floorColor}
+          emissive={roomType === 'command' ? '#0C3558' : floorColor}
+          emissiveIntensity={night ? 0.38 : 0.09}
           roughness={roomType === 'lobby' ? 0.12 : 0.42}
           metalness={roomType === 'lobby' ? 0.2 : 0.08}
         />
@@ -263,11 +266,7 @@ export const RoomInterior3D: React.FC<RoomInterior3DProps> = ({
               <meshStandardMaterial color="#D4AF37" emissive="#D4AF37" emissiveIntensity={0.8} />
             </mesh>
             <group position={[0, 0.08, 0]} rotation={[0, 0.55, 0]}>
-              <NormalizedGlbCar
-                asset="/assets/3d/sedan-mainstream.glb"
-                color="#D4AF37"
-                targetLength={3.9}
-              />
+              <CarModel3D color="#D4AF37" variant="sedan" scale={0.9} rotateSlowly />
             </group>
           </group>
           <SofaSet position={[-2.9, 0.14, 7.6]} sofaColor="#0B1730" tableColor="#D4AF37" />
@@ -399,11 +398,7 @@ export const RoomInterior3D: React.FC<RoomInterior3DProps> = ({
         <group>
           <DeskSet position={[-2.6, 0.13, -2.2]} screenColor="#06B6D4" />
           <group position={[2.0, 0.13, 0.8]} rotation={[0, -0.45, 0]}>
-            <NormalizedGlbCar
-              asset="/assets/3d/sedan-mainstream.glb"
-              color="#F8FAFC"
-              targetLength={3.8}
-            />
+            <CarModel3D color="#F8FAFC" variant="sedan" scale={0.88} />
           </group>
           <FilingCabinet position={[3.6, 0.13, -3.2]} color="#0F172A" />
         </group>

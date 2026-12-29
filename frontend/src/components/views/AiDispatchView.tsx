@@ -9,22 +9,18 @@ interface AiDispatchViewProps {
 }
 
 const SAMPLE_PROMPTS = [
-  'Anh Tuấn, hãy lập kế hoạch kinh doanh tháng này.',
-  'Chí Hiếu, hãy điều phối vận hành toàn khối doanh nghiệp.',
-  'Quang, hãy tổng hợp công việc của toàn bộ nhân viên.',
-  'Anna, hãy lập báo cáo doanh số.',
-  'David, hãy tư vấn khách hàng mua ô tô.',
-  'Lisa, hãy lập báo cáo kế toán.',
-  'Michael, hãy phân tích chi phí.',
-  'Sophia, hãy kiểm tra hiệu suất nhân viên.',
-  'Daniel, hãy phân tích dữ liệu kinh doanh.',
-  'Emma, hãy xây dựng chiến dịch marketing.',
-  'Ryan, hãy kiểm tra kho xe.',
-  'Alex, hãy lập lịch bảo dưỡng.',
-  'Kevin, hãy tổng hợp phản hồi khách hàng.',
-  'Linh, hãy điều phối đón tiếp khách hàng showroom.',
-  'Minh, hãy kiểm tra hạ tầng và nhật ký hệ thống.',
-  'Trang, hãy kiểm tra mã VIN và phân bổ kho bãi.'
+  'Chủ tịch Nguyễn Anh Tuấn chỉ đạo lập kế hoạch tăng trưởng xe điện BEV quý này.',
+  'Phó Chủ tịch Đỗ Chí Hiếu điều phối vận hành toàn khối nhà máy và showroom.',
+  'Phòng Kinh doanh lập báo cáo doanh số 5 dòng xe điện AT.',
+  'Phòng R&D cập nhật tiến độ pin thể rắn 800V.',
+  'Phòng Sản xuất kiểm tra tiến độ dây chuyền lắp ráp nhà máy EV.',
+  'Phòng Kiểm soát Chất lượng báo cáo kết quả kiểm định pin BMS.',
+  'Phòng Vật tư & Kho vận kiểm tra tồn kho xe điện sẵn sàng giao.',
+  'Phòng Marketing đề xuất chiến dịch ra mắt AT R1.',
+  'Phòng Kế toán – Tài chính phân tích chi phí và lợi nhuận ròng.',
+  'Phòng Nhân sự đánh giá hiệu suất KPI 41 nhân sự.',
+  'Phòng CNTT kiểm tra máy chủ và bảo mật hệ thống 3D.',
+  'Phòng CSKH tổng hợp yêu cầu bảo hành pin xe điện.'
 ];
 
 export const AiDispatchView: React.FC<AiDispatchViewProps> = ({ tasks, onRefresh }) => {
@@ -77,10 +73,10 @@ export const AiDispatchView: React.FC<AiDispatchViewProps> = ({ tasks, onRefresh
             </div>
             <div>
               <h2 className="text-sm font-extrabold text-[#0B1730]">
-                Trung tâm Giao việc AI – Giám đốc Anh Tuấn
+                Trung tâm Giao việc AI – Chủ tịch Nguyễn Anh Tuấn
               </h2>
               <p className="text-xs text-slate-600">
-                Nhập yêu cầu tiếng Việt → Anh Tuấn phân tích → Tự động chia việc → Thực thi 2 kỹ năng trên Database → Báo cáo kết quả
+                Nhập chỉ đạo tiếng Việt → Phân tích & giao đúng phòng ban → Thực thi nghiệp vụ trên SQLite → Báo cáo Chủ tịch & Phó Chủ tịch
               </p>
             </div>
           </div>

@@ -242,15 +242,19 @@ export const DepartmentWorkspaceModal: React.FC<DepartmentWorkspaceModalProps> =
     setHealthStatus(`${data.ok ? 'ONLINE' : 'OFFLINE'} · Phản hồi ${ms}ms · ${data.brand}`);
   };
 
+  const isExecutiveRoom = rType === 'executive' || rType === 'chairman' || rType === 'vice_chairman';
+
   const specializedLabel = (() => {
-    if (rType === 'executive') return 'Điều hành CEO';
+    if (rType === 'chairman') return 'Điều hành Chủ tịch';
+    if (rType === 'vice_chairman') return 'Điều hành Phó Chủ tịch';
+    if (rType === 'executive') return 'Điều hành Tập đoàn';
     if (deptCode === 'SALES') return rType === 'consulting' ? 'Lịch hẹn & Tư vấn' : 'Báo giá & Đơn bán xe';
     if (deptCode === 'MKT') return 'Chiến dịch & Social AI';
     if (deptCode === 'FIN') return 'Thu chi & Tài chính';
     if (deptCode === 'CS') return 'Hỗ trợ & Bảo dưỡng';
     if (deptCode === 'HR') return 'Chấm công & Ca trực';
     if (deptCode === 'OPS') return rType === 'logistics' ? 'Điều phối Giao xe' : 'Kho xe & VIN';
-    if (deptCode === 'DATA') return 'Hạ tầng IT & API';
+    if (deptCode === 'DATA' || deptCode === 'IT') return 'Hạ tầng IT & API';
     return 'Nghiệp vụ phòng';
   })();
 
@@ -280,7 +284,7 @@ export const DepartmentWorkspaceModal: React.FC<DepartmentWorkspaceModalProps> =
             <h2 className="mt-0.5 text-lg font-extrabold text-[#FDE68A]">{room.name}</h2>
           </div>
           <div className="flex items-center gap-2">
-            {rType === 'executive' && (
+            {isExecutiveRoom && (
               <button
                 onClick={() => { onClose(); onOpenMeeting(); }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-3 py-1.5 text-xs font-bold text-[#0B1730] hover:brightness-110"
@@ -378,9 +382,21 @@ export const DepartmentWorkspaceModal: React.FC<DepartmentWorkspaceModalProps> =
             </div>
           ) : tab === 'specialized' ? (
             <div className="space-y-5">
-              {/* EXECUTIVE / CEO */}
-              {rType === 'executive' && (
+              {/* EXECUTIVE / CHAIRMAN / VICE CHAIRMAN */}
+              {isExecutiveRoom && (
                 <div className="space-y-4">
+                  <div className="rounded-2xl border border-[#D4AF37]/50 bg-[#0B1730] p-4 text-white">
+                    <div className="text-[11px] font-bold uppercase text-[#FDE68A]">
+                      {rType === 'chairman'
+                        ? '👑 PHÒNG CHỦ TỊCH · NGUYỄN ANH TUẤN (QUYỀN QUẢN TRỊ TỐI CAO)'
+                        : '⭐ PHÒNG PHÓ CHỦ TỊCH · ĐỖ CHÍ HIẾU (ĐIỀU HÀNH THEO PHÂN CÔNG)'}
+                    </div>
+                    <p className="mt-1 text-xs text-slate-300">
+                      {rType === 'chairman'
+                        ? 'Toàn quyền quyết định chiến lược tập đoàn, phê duyệt đầu tư, quản trị phân quyền và triệu tập họp toàn thể 41 nhân sự.'
+                        : 'Điều hành vận hành khối sản xuất, nhà máy EV, kinh doanh Showroom và theo dõi tiến độ liên phòng ban theo phạm vi Chủ tịch phân công.'}
+                    </p>
+                  </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                     <div className="rounded-2xl bg-[#0B1730] p-4 text-white">
                       <div className="text-[11px] text-sky-300 font-bold">Doanh thu & Đặt cọc thực tế</div>
@@ -616,7 +632,7 @@ export const DepartmentWorkspaceModal: React.FC<DepartmentWorkspaceModalProps> =
               )}
 
               {/* OTHER ROOMS (CS, HR, OPS, TECH) */}
-              {rType !== 'executive' && !['SALES', 'FIN', 'MKT', 'DATA'].includes(deptCode) && (
+              {!isExecutiveRoom && !['SALES', 'FIN', 'MKT', 'DATA'].includes(deptCode) && (
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-xs text-slate-700 space-y-2">
                   <div className="text-sm font-extrabold text-[#0B1730] flex items-center gap-2">
                     <CarFront className="h-4 w-4 text-[#D4AF37]" /> Công cụ chuyên môn {room.name}

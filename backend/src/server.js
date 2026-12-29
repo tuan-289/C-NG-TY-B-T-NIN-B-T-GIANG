@@ -2,15 +2,33 @@ import express from 'express';
 import cors from 'cors';
 import { db, initSchema } from './db.js';
 import { seedIfEmpty } from './seed.js';
+import { migrateToNguyenAnhTuanMotors } from './motorsMigration.js';
+import { syncTwoFloorRooms } from './syncTwoFloorRooms.js';
+import {
+  attachAuthUser,
+  getLeadershipSummary,
+  registerAuthRoutes,
+  requirePermission,
+  syncLeadershipAndAuth
+} from './syncLeadershipAuth.js';
 import { executeEmployeeSkill, orchestrateVietnameseCommand } from './aiEngine.js';
 import { registerEnterpriseRoutes } from './enterpriseRoutes.js';
+import { registerMotorsRoutes } from './motorsRoutes.js';
+import { initFactoryPipelineSchema, registerFactoryPipelineRoutes } from './factoryPipeline.js';
+import { initVipJourneySchema, registerVipJourneyRoutes } from './vipJourney.js';
 
 initSchema();
 seedIfEmpty();
+migrateToNguyenAnhTuanMotors();
+syncTwoFloorRooms();
+syncLeadershipAndAuth();
+initFactoryPipelineSchema();
+initVipJourneySchema();
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+app.use(attachAuthUser);
 
 const PORT = process.env.PORT || 3001;
 
@@ -23,14 +41,16 @@ function logActivity(actor, action, targetType, targetId, detail) {
 
 // Health check
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, brand: 'ANH TUẤN AUTO', shortName: 'AT AUTO' });
+  res.json({ ok: true, brand: 'NGUYỄN ANH TUẤN MOTORS', shortName: 'AT MOTORS', slogan: 'DRIVE THE FUTURE' });
 });
 
 // Dashboard summary (100% from SQLite)
 app.get('/api/dashboard', (_req, res) => {
   const empStats = db.prepare(`
     SELECT
-      COUNT(*) AS totalEmployees,
+      SUM(CASE WHEN staffCategory = 'employee' THEN 1 ELSE 0 END) AS totalEmployees,
+      SUM(CASE WHEN staffCategory = 'leadership' THEN 1 ELSE 0 END) AS totalLeadership,
+      COUNT(*) AS totalPersonnel,
       SUM(CASE WHEN status IN ('Online', 'Working', 'Meeting') THEN 1 ELSE 0 END) AS onlineEmployees,
       SUM(CASE WHEN status = 'Working' THEN 1 ELSE 0 END) AS workingEmployees
     FROM Employees
@@ -94,8 +114,11 @@ app.get('/api/dashboard', (_req, res) => {
 
   res.json({
     company: db.prepare('SELECT * FROM CompanySettings WHERE id = 1').get(),
+    leadership: getLeadershipSummary(),
     kpis: {
       totalEmployees: empStats.totalEmployees || 0,
+      totalLeadership: empStats.totalLeadership || 0,
+      totalPersonnel: empStats.totalPersonnel || 0,
       onlineEmployees: empStats.onlineEmployees || 0,
       workingEmployees: empStats.workingEmployees || 0,
       totalDepartments: deptCount,
@@ -151,7 +174,9 @@ app.get('/api/employees', (_req, res) => {
     FROM Employees e
     JOIN Departments d ON e.departmentId = d.id
     JOIN Rooms r ON e.roomId = r.id
-    ORDER BY e.code ASC
+    ORDER BY
+      CASE e.id WHEN 'emp-chairman' THEN 0 WHEN 'emp-vice-chairman' THEN 1 ELSE 2 END,
+      e.code ASC
   `).all();
 
   const skills = db.prepare('SELECT * FROM EmployeeSkills ORDER BY employeeId, skillOrder').all();
@@ -168,7 +193,7 @@ app.get('/api/employees', (_req, res) => {
   res.json(enriched);
 });
 
-app.post('/api/employees', (req, res) => {
+app.post('/api/employees', requirePermission('employees:create', 'Thêm nhân viên mới'), (req, res) => {
   const {
     name,
     role,
@@ -581,7 +606,7 @@ app.get('/api/settings', (_req, res) => {
   res.json(db.prepare('SELECT * FROM CompanySettings WHERE id = 1').get());
 });
 
-app.patch('/api/settings', (req, res) => {
+app.patch('/api/settings', requirePermission('settings:write', 'Cập nhật cài đặt hệ thống'), (req, res) => {
   const { slogan, autoExecuteTasks, simulationSpeed } = req.body;
   const cur = db.prepare('SELECT * FROM CompanySettings WHERE id = 1').get();
   db.prepare(`
@@ -592,11 +617,15 @@ app.patch('/api/settings', (req, res) => {
     simulationSpeed || cur.simulationSpeed,
     new Date().toISOString()
   );
-  logActivity('Quản trị viên', 'Cập nhật cài đặt hệ thống', 'CompanySettings', '1', 'Cập nhật cấu hình ANH TUẤN AUTO');
+  logActivity(req.authUser ? `${req.authUser.displayName} (${req.authUser.title})` : 'Chủ tịch Nguyễn Anh Tuấn', 'Cập nhật cài đặt hệ thống', 'CompanySettings', '1', 'Cập nhật cấu hình NGUYỄN ANH TUẤN MOTORS');
   res.json(db.prepare('SELECT * FROM CompanySettings WHERE id = 1').get());
 });
 
+registerAuthRoutes(app);
 registerEnterpriseRoutes(app);
+registerMotorsRoutes(app);
+registerFactoryPipelineRoutes(app);
+registerVipJourneyRoutes(app);
 
 app.listen(PORT, () => {
   console.log(`[ANH TUẤN AUTO API] Listening on http://localhost:${PORT}`);

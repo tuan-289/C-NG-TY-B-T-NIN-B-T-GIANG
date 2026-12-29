@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { Html, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { Car } from '../../types';
-import { SHOWROOM_CENTER, SHOWROOM_LEVEL_HEIGHT } from './campusLayout';
+import { QUALITY_CONFIG, QualityLevel, SHOWROOM_CENTER, SHOWROOM_LEVEL_HEIGHT } from './campusLayout';
 import { CarModel3D, ProceduralCarVariant } from './CarModel3D';
 
 export type CarAssetPath = '/assets/3d/sedan-mainstream.glb' | '/assets/3d/ferrari.glb';
@@ -107,8 +107,8 @@ const InnerGlbCar: React.FC<NormalizedGlbCarProps> = ({
 
     clone.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      obj.castShadow = true;
-      obj.receiveShadow = true;
+      obj.castShadow = false; // prevent 897 micro-meshes from flooding shadow map pass!
+      obj.receiveShadow = false;
 
       const applyColor = (mat: THREE.Material): THREE.Material => {
         const cloned = mat.clone();
@@ -314,7 +314,7 @@ const MovingStreetCar: React.FC<{ spec: MovingCarSpec; night: boolean }> = ({ sp
   const maxX = 68;
 
   useFrame((_, delta) => {
-    if (!ref.current) return;
+    if (!ref.current || document.hidden) return;
     posX.current += spec.dir * spec.speed * Math.min(delta, 0.05);
     if (spec.dir === 1 && posX.current > maxX) posX.current = minX;
     if (spec.dir === -1 && posX.current < minX) posX.current = maxX;
@@ -350,9 +350,11 @@ export const CampusCars: React.FC<{
   cars: Car[];
   showLabels: boolean;
   night: boolean;
+  quality: QualityLevel;
   onSelectCar: (car: CampusCarInfo) => void;
   selectedCarId?: string;
-}> = ({ cars, showLabels, night, onSelectCar, selectedCarId }) => {
+}> = ({ cars, showLabels, night, quality, onSelectCar, selectedCarId }) => {
+  const qCfg = QUALITY_CONFIG[quality];
   const showroomCars = useMemo<CampusCarInfo[]>(() => {
     if (!cars.length) return SHOWROOM_LINEUP;
     return SHOWROOM_LINEUP.map((slot, index) => {
@@ -361,10 +363,12 @@ export const CampusCars: React.FC<{
       const cat = live.category || '';
       const isCoupe = /thể thao|coupe|fastback|sport/i.test(cat);
       const isSedan = /sedan/i.test(cat);
+      // Dramatically slash draw calls: only load ferrari.glb on Hero turntable (balanced/ultra)
+      // and at most ONE 897-mesh sedan GLB in ULTRA mode!
       const asset: CarAssetPath | undefined =
-        slot.turntable && index === 13
+        slot.turntable && index === 13 && qCfg.useHeroFerrariGlb
           ? '/assets/3d/ferrari.glb'
-          : isSedan && index < 12
+          : index === 0 && qCfg.useHeavyGlb
           ? '/assets/3d/sedan-mainstream.glb'
           : undefined;
       const proceduralVariant: ProceduralCarVariant = isCoupe
@@ -387,22 +391,21 @@ export const CampusCars: React.FC<{
         proceduralVariant
       };
     });
-  }, [cars]);
+  }, [cars, qCfg.useHeavyGlb, qCfg.useHeroFerrariGlb]);
 
   const parkedCars: Array<{
     pos: [number, number, number];
     rot: number;
-    asset?: CarAssetPath;
-    variant?: ProceduralCarVariant;
+    variant: ProceduralCarVariant;
     color: string;
     len: number;
   }> = [
-    { pos: [-29.2, 0.04, 12.2], rot: 0, asset: '/assets/3d/sedan-mainstream.glb', color: '#E2E8F0', len: 4.3 },
-    { pos: [-25.0, 0.04, 12.2], rot: 0, variant: 'suv', color: '#1D4ED8', len: 4.35 },
-    { pos: [-20.8, 0.04, 12.2], rot: 0, variant: 'offroad', color: '#334155', len: 4.4 },
-    { pos: [19.8, 0.04, 12.2], rot: 0, asset: '/assets/3d/sedan-mainstream.glb', color: '#0F172A', len: 4.35 },
-    { pos: [24.0, 0.04, 12.2], rot: 0, variant: 'suv', color: '#0D9488', len: 4.35 },
-    { pos: [28.2, 0.04, 12.2], rot: 0, variant: 'suv', color: '#B45309', len: 4.3 }
+    { pos: [-55.0, 0.04, 10.2], rot: 0, variant: 'sedan', color: '#E2E8F0', len: 4.3 },
+    { pos: [-50.8, 0.04, 10.2], rot: 0, variant: 'suv', color: '#1D4ED8', len: 4.35 },
+    { pos: [-46.6, 0.04, 10.2], rot: 0, variant: 'offroad', color: '#334155', len: 4.4 },
+    { pos: [25.0, 0.04, 12.4], rot: 0, variant: 'sedan', color: '#0F172A', len: 4.35 },
+    { pos: [29.2, 0.04, 12.4], rot: 0, variant: 'suv', color: '#0D9488', len: 4.35 },
+    { pos: [33.4, 0.04, 12.4], rot: 0, variant: 'coupe', color: '#B45309', len: 4.3 }
   ];
 
   return (
@@ -422,16 +425,7 @@ export const CampusCars: React.FC<{
 
       {parkedCars.map((p, idx) => (
         <group key={`park-${idx}`} position={p.pos} rotation={[0, p.rot, 0]}>
-          {p.asset ? (
-            <NormalizedGlbCar
-              asset={p.asset}
-              color={p.color}
-              targetLength={p.len}
-              headlightsOn={false}
-            />
-          ) : (
-            <CarModel3D color={p.color} variant={p.variant || 'suv'} scale={p.len / 4.35} />
-          )}
+          <CarModel3D color={p.color} variant={p.variant} scale={p.len / 4.35} />
         </group>
       ))}
 

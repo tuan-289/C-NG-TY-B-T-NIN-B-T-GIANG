@@ -20,19 +20,20 @@ import { formatBillionVnd, formatVnd } from '../../api';
 interface OverviewViewProps {
   data: DashboardData | null;
   onNavigate: (tab: NavTab) => void;
+  onGoToRoom3D?: (roomId: string) => void;
 }
 
-export const OverviewView: React.FC<OverviewViewProps> = ({ data, onNavigate }) => {
+export const OverviewView: React.FC<OverviewViewProps> = ({ data, onNavigate, onGoToRoom3D }) => {
   if (!data) {
-    return <div className="p-8 text-slate-500">Đang tải dữ liệu điều hành ANH TUẤN AUTO...</div>;
+    return <div className="p-8 text-slate-500">Đang tải dữ liệu điều hành NGUYỄN ANH TUẤN MOTORS...</div>;
   }
 
-  const { kpis, charts, alerts, recentReports } = data;
+  const { kpis, charts, alerts, recentReports, leadership } = data;
   const maxRev = Math.max(...charts.salesByBrand.map((b) => b.revenueVnd), 1);
 
   const statCards = [
-    { label: 'Tổng nhân viên AI', value: kpis.totalEmployees, icon: Users, accent: 'text-[#9A7412]' },
-    { label: 'Nhân viên Online', value: kpis.onlineEmployees, icon: Wifi, accent: 'text-emerald-600' },
+    { label: 'Nhân viên Tập đoàn', value: kpis.totalEmployees, icon: Users, accent: 'text-[#9A7412]' },
+    { label: 'Nhân sự trực tuyến', value: kpis.onlineEmployees, icon: Wifi, accent: 'text-emerald-600' },
     { label: 'Đang Working', value: kpis.workingEmployees, icon: Cpu, accent: 'text-amber-600' },
     { label: 'Phòng ban / 18 Khu', value: `${kpis.totalDepartments} / ${kpis.totalRooms}`, icon: Building2, accent: 'text-sky-600' },
     { label: 'Tổng nhiệm vụ', value: kpis.totalTasks, icon: ClipboardList, accent: 'text-indigo-600' },
@@ -45,19 +46,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ data, onNavigate }) 
 
   return (
     <div className="space-y-6">
-      {/* Executive Luxury Pearl & Gold Banner */}
+      {/* Executive Luxury Banner */}
       <div className="rounded-2xl bg-gradient-to-r from-white via-[#FAFBFD] to-[#FDF8EA] border border-[#D4AF37]/45 p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shadow-sm">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 px-3 py-1 text-xs font-bold text-[#9A7412] mb-2">
-            <span>ANH TUẤN AUTO (AT AUTO)</span>
+            <span>NGUYỄN ANH TUẤN MOTORS (AT MOTORS)</span>
             <span>·</span>
             <span>Dữ liệu thời gian thực từ SQLite</span>
           </div>
           <h1 className="text-2xl font-extrabold text-[#0B1730] tracking-tight">
-            Bảng Điều Hành Doanh Nghiệp Ô Tô AI 3D
+            Bảng Điều Hành Tập Đoàn Ô Tô Điện 3D
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            “{data.company?.slogan || 'Dẫn đầu hành trình – Kiến tạo tương lai'}” — Giám sát 18 khu vực, {kpis.totalEmployees} nhân viên AI, {kpis.totalEmployees * 2} kỹ năng & kho xe.
+            “{data.company?.slogan || 'DRIVE THE FUTURE'}” — Ban Lãnh Đạo ({kpis.totalLeadership || 2}) cùng {kpis.totalEmployees} nhân viên, 18 khu vực Trụ sở 2 tầng & Nhà máy EV.
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -72,8 +73,55 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ data, onNavigate }) 
             onClick={() => onNavigate('ai-dispatch')}
             className="inline-flex items-center gap-2 rounded-xl bg-[#0B1730] hover:bg-[#132548] text-[#F3D46B] border border-[#D4AF37]/50 px-4 py-2.5 text-sm font-bold shadow-sm transition"
           >
-            Giao việc AI cho Anh Tuấn
+            Trung tâm Giao việc AI
           </button>
+        </div>
+      </div>
+
+      {/* Ban Lãnh Đạo Cấp Cao (Chủ tịch Nguyễn Anh Tuấn & Phó Chủ tịch Đỗ Chí Hiếu) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-[#D4AF37]/60 bg-gradient-to-r from-[#0B1730] to-[#132544] p-4 text-white flex items-center justify-between gap-3 shadow-md">
+          <div>
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#FDE68A]">
+              👑 CHỦ TỊCH TẬP ĐOÀN · QUYỀN QUẢN TRỊ TỐI CAO
+            </div>
+            <div className="text-lg font-extrabold text-white mt-0.5">
+              {leadership?.chairman?.name || 'Nguyễn Anh Tuấn'}
+            </div>
+            <div className="text-xs text-slate-300 mt-0.5">
+              {leadership?.chairman?.roomName || 'PHÒNG CHỦ TỊCH'} · Tầng 2 · Mã {leadership?.chairman?.code || 'CT-01'}
+            </div>
+          </div>
+          {onGoToRoom3D && (
+            <button
+              onClick={() => onGoToRoom3D('room-12')}
+              className="shrink-0 rounded-xl bg-[#D4AF37] hover:brightness-110 px-3 py-2 text-xs font-extrabold text-[#0B1730]"
+            >
+              Vào Phòng Chủ Tịch
+            </button>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-cyan-400/50 bg-gradient-to-r from-[#0B1D33] to-[#102E4A] p-4 text-white flex items-center justify-between gap-3 shadow-md">
+          <div>
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300">
+              ⭐ PHÓ CHỦ TỊCH TẬP ĐOÀN · ĐIỀU HÀNH THEO PHÂN CÔNG
+            </div>
+            <div className="text-lg font-extrabold text-white mt-0.5">
+              {leadership?.viceChairman?.name || 'Đỗ Chí Hiếu'}
+            </div>
+            <div className="text-xs text-slate-300 mt-0.5">
+              {leadership?.viceChairman?.roomName || 'PHÒNG PHÓ CHỦ TỊCH'} · Tầng 2 · Mã {leadership?.viceChairman?.code || 'PCT-01'}
+            </div>
+          </div>
+          {onGoToRoom3D && (
+            <button
+              onClick={() => onGoToRoom3D('room-11')}
+              className="shrink-0 rounded-xl bg-cyan-400 hover:brightness-110 px-3 py-2 text-xs font-extrabold text-[#0B1730]"
+            >
+              Vào Phòng Phó Chủ Tịch
+            </button>
+          )}
         </div>
       </div>
 
@@ -106,10 +154,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ data, onNavigate }) 
             </span>
           </div>
           <div className="space-y-3">
-            {charts.salesByBrand.map((item) => {
+            {charts.salesByBrand.map((item, idx) => {
               const pct = Math.max(4, Math.round((item.revenueVnd / maxRev) * 100));
               return (
-                <div key={item.label} className="space-y-1">
+                <div key={`${item.label}-${idx}`} className="space-y-1">
                   <div className="flex justify-between text-xs">
                     <span className="font-semibold text-[#0B1730]">{item.label}</span>
                     <span className="text-slate-500">

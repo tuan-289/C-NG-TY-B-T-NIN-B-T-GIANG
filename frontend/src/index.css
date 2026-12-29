@@ -200,3 +200,47 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #D4AF37;
 }
+
+/* Luxury Gold & Electric-Blue Celebration Special Greeting Animations */
+@keyframes vipWishPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vipWishShimmerSweep {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-20deg);
+  }
+}
+
+@keyframes vipWishFloatSparkle {
+  0%, 100% {
+    opacity: 0.35;
+    transform: translateY(0) scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.2);
+  }
+}
+
+.vip-wish-card {
+  animation: vipWishPopIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vip-wish-shimmer {
+  animation: vipWishShimmerSweep 3.2s ease-in-out infinite;
+}
+
+.vip-wish-sparkle {
+  animation: vipWishFloatSparkle 1.8s ease-in-out infinite;
+}

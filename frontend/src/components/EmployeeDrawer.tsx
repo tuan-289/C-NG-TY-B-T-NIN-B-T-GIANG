@@ -90,6 +90,23 @@ export const EmployeeDrawer: React.FC<EmployeeDrawerProps> = ({ employee, onClos
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* Leadership / Employee Role & Permission Badge */}
+        <div
+          className={`rounded-xl border p-3 text-xs font-bold ${
+            active.id === 'emp-chairman' || active.accessRole === 'chairman'
+              ? 'border-[#D4AF37] bg-[#0B1730] text-[#FDE68A]'
+              : active.id === 'emp-vice-chairman' || active.accessRole === 'vice_chairman'
+              ? 'border-cyan-400 bg-[#0B1F38] text-cyan-200'
+              : 'border-slate-200 bg-slate-100 text-slate-700'
+          }`}
+        >
+          {active.id === 'emp-chairman' || active.accessRole === 'chairman'
+            ? '👑 CHỦ TỊCH TẬP ĐOÀN · QUYỀN QUẢN TRỊ TỐI CAO'
+            : active.id === 'emp-vice-chairman' || active.accessRole === 'vice_chairman'
+            ? '⭐ PHÓ CHỦ TỊCH TẬP ĐOÀN · QUYỀN ĐIỀU HÀNH THEO PHÂN CÔNG'
+            : '👤 NHÂN VIÊN TẬP ĐOÀN · QUYỀN THỰC THI NGHIỆP VỤ'}
+        </div>
+
         {/* Status switcher */}
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
           <div className="flex items-center justify-between mb-2">

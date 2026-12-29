@@ -1,5 +1,5 @@
 import { Employee, Room } from '../../types';
-import { FLOOR_HEIGHT } from './campusLayout';
+import { EXACT_41_SEAT_MAP, T1_FLOOR_TOP, T2_FLOOR_Y } from './hqFloor2Layout';
 
 export type MeetingPhase = 'idle' | 'summoning' | 'ongoing' | 'paused' | 'returning';
 export type EmployeeNavState = 'at_desk' | 'walking' | 'elevator' | 'seated' | 'presenting';
@@ -17,131 +17,141 @@ export interface BoardroomSeat {
   z: number;
   rotationY: number;
   isChairman?: boolean;
+  isViceChairman?: boolean;
 }
 
-export const BOARDROOM_FLOOR_Y = 3 * FLOOR_HEIGHT; // 13.8 (Floor 4)
-export const BOARDROOM_CENTER_X = 10.5;
-export const BOARDROOM_CENTER_Z = 0;
+// === TẦNG 2 GRAND CORPORATE BOARDROOM (x: -14..+14, z: -21.5..-2.5, centered at (0, T2_FLOOR_Y, -12.0)) ===
+export const BOARDROOM_FLOOR_Y = T2_FLOOR_Y;
+export const BOARDROOM_CENTER_X = 0;
+export const BOARDROOM_CENTER_Z = -12.0;
 
 /**
- * Generates deterministic, non-overlapping seat positions around the grand
- * Floor 4 Boardroom conference table (HQ-local coordinates).
- * Seat 0 (head of table) is reserved for Chairman / CEO (emp-duy).
+ * Generates deterministic, non-overlapping seat positions around the grand 19.2m
+ * Floor 2 Boardroom conference table:
+ * - Head seat: CHỦ TỊCH NGUYỄN ANH TUẤN (emp-chairman)
+ * - Front-right seat beside Chairman: PHÓ CHỦ TỊCH ĐỖ CHÍ HIẾU (emp-vice-chairman)
+ * - All 41 employees cleanly seated along North & South table sides (total 43 seats!)
  */
 export function getBoardroomSeat(employee: Employee, seatIndex: number): BoardroomSeat {
-  const y = BOARDROOM_FLOOR_Y + 0.14;
-  if (employee.id === 'emp-duy' || seatIndex === 0) {
+  const y = BOARDROOM_FLOOR_Y;
+  if (employee.id === 'emp-chairman') {
     return {
-      x: BOARDROOM_CENTER_X,
+      x: -10.4,
       y,
-      z: -6.4,
-      rotationY: 0, // Facing +Z towards everyone
+      z: -12.0,
+      rotationY: Math.PI / 2,
       isChairman: true
     };
   }
-
-  // Remaining employees split cleanly left/right
-  const idx = seatIndex - 1;
-  const leftSide = idx % 2 === 0;
-  const row = Math.floor(idx / 2);
-
-  if (row < 8) {
+  if (employee.id === 'emp-vice-chairman') {
     return {
-      x: leftSide ? BOARDROOM_CENTER_X - 2.95 : BOARDROOM_CENTER_X + 2.95,
+      x: -9.3,
       y,
-      z: -4.6 + row * 1.38,
-      rotationY: leftSide ? Math.PI / 2 : -Math.PI / 2
+      z: -14.8,
+      rotationY: 0,
+      isViceChairman: true
     };
   }
 
-  // Extra overflow seats at foot of table
-  const extraIdx = row - 8;
+  // Distribute all 41 regular staff cleanly along North & South sides (x = -8.4..+9.6)
+  const idx = Math.max(0, seatIndex - 1);
+  const sideNorth = idx % 2 === 1;
+  const col = Math.floor(idx / 2);
+  const x = -8.4 + col * 0.88;
+
   return {
-    x: BOARDROOM_CENTER_X - 1.5 + (extraIdx * 1.5),
+    x: Math.min(9.5, x),
     y,
-    z: 6.8,
-    rotationY: Math.PI
+    z: sideNorth ? -14.8 : -9.2,
+    rotationY: sideNorth ? 0 : Math.PI
   };
 }
 
 /**
- * Computes an employee's home desk coordinate inside HQ-local space.
+ * Computes an employee's exact authoritative workstation inside HQ-local space
+ * using EXACT_41_SEAT_MAP so NO employee ever floats, overlaps, or clips into walls/desks!
  */
 export function getEmployeeHomePosition(
   employee: Employee,
   room: Room | undefined,
   slotIndex: number
-): { x: number; y: number; z: number } {
-  const slotOffsetX = (slotIndex % 3) * 2.1 - 0.6;
-  const slotOffsetZ = Math.floor(slotIndex / 3) * 1.6;
+): {
+  x: number;
+  y: number;
+  z: number;
+  rotY?: number;
+  pose?: 'seated_typing' | 'typing' | 'meeting' | 'presenting' | 'idle' | 'walking';
+  floor?: number;
+} {
+  const assigned = EXACT_41_SEAT_MAP[employee.id];
+  if (assigned) {
+    return {
+      x: assigned.x,
+      y: assigned.y,
+      z: assigned.z,
+      rotY: assigned.rotY,
+      pose: assigned.pose,
+      floor: assigned.floor
+    };
+  }
+  const slotOffsetX = (slotIndex % 4) * 3.0 - 4.5;
+  const slotOffsetZ = Math.floor(slotIndex / 4) * 2.2 - 1.2;
   return {
-    x: (room?.posX ?? employee.roomX ?? employee.posX) - 0.8 + slotOffsetX,
-    y: (room?.posY ?? employee.roomY ?? employee.posY) + 0.14,
-    z: (room?.posZ ?? employee.roomZ ?? employee.posZ) + 0.6 + slotOffsetZ
+    x: (room?.posX ?? employee.posX) + slotOffsetX,
+    y: room?.floor === 1 ? T1_FLOOR_TOP : T2_FLOOR_Y,
+    z: (room?.posZ ?? employee.posZ) + slotOffsetZ,
+    rotY: Math.PI,
+    pose: 'seated_typing',
+    floor: room?.floor ?? 2
   };
 }
 
 /**
- * Builds an obstacle-free corridor + elevator waypoint path from an employee's
- * desk on ANY floor (1..4) into their assigned unique seat inside Boardroom (Floor 4).
+ * Builds an obstacle-free corridor + elevator waypoint path from Tầng 1 Showroom
+ * or ANY Tầng 2 office straight into the Tầng 2 Boardroom!
  */
 export function buildPathToBoardroom(
   home: { x: number; y: number; z: number },
   floor: number,
   seat: BoardroomSeat
 ): Waypoint[] {
-  const floorY = (floor - 1) * FLOOR_HEIGHT + 0.14;
-  const aisleX = home.x < 0 ? -5.0 : home.x > 4.5 ? 5.0 : 0.0;
-  const rearCorridorZ = -9.9;
-  const boardroomDoorX = 5.4;
-  const boardroomDoorZ = -7.8;
+  const corridorZ = 0.0; // Wide 5m central T2 corridor!
+  const pts: Waypoint[] = [{ x: home.x, y: home.y, z: home.z, mode: 'walk' }];
 
-  const pts: Waypoint[] = [
-    { x: home.x, y: floorY, z: home.z, mode: 'walk' }
-  ];
-
-  // If employee already lives on Floor 4 inside Boardroom, go straight to seat
-  if (floor === 4 && home.x > 4.5) {
-    pts.push({ x: seat.x, y: seat.y, z: seat.z, mode: 'walk' });
-    return pts;
+  if (floor === 1) {
+    pts.push({ x: home.x, y: T1_FLOOR_TOP, z: 4.0, mode: 'walk' });
+    pts.push({ x: 3.2, y: T1_FLOOR_TOP, z: 0.0, mode: 'walk' });
+    pts.push({ x: 3.2, y: BOARDROOM_FLOOR_Y, z: 0.0, mode: 'elevator' });
+  } else {
+    pts.push({ x: home.x, y: BOARDROOM_FLOOR_Y, z: corridorZ, mode: 'walk' });
+    pts.push({ x: 0, y: BOARDROOM_FLOOR_Y, z: corridorZ, mode: 'walk' });
   }
 
-  // Step out of room into North-South open aisle then back to rear corridor
-  pts.push({ x: aisleX, y: floorY, z: home.z, mode: 'walk' });
-  pts.push({ x: aisleX, y: floorY, z: rearCorridorZ, mode: 'walk' });
+  // Enter Boardroom via south door (x = 0, z = -2.8) and walk STRICTLY AROUND the 19.2m table (ZERO table clipping!)
+  pts.push({ x: 0, y: BOARDROOM_FLOOR_Y, z: -2.8, mode: 'walk' });
+  pts.push({ x: 0, y: BOARDROOM_FLOOR_Y, z: -6.5, mode: 'walk' });
 
-  // Take rear panoramic glass elevator up to Floor 4 if not already on Floor 4
-  if (floor < 4) {
-    pts.push({ x: 0, y: floorY, z: rearCorridorZ, mode: 'walk' });
-    pts.push({ x: 0, y: BOARDROOM_FLOOR_Y + 0.14, z: rearCorridorZ, mode: 'elevator' });
-  }
-
-  // Walk along Floor 4 rear corridor into Boardroom doorway
-  pts.push({ x: boardroomDoorX, y: BOARDROOM_FLOOR_Y + 0.14, z: rearCorridorZ, mode: 'walk' });
-  pts.push({ x: boardroomDoorX, y: BOARDROOM_FLOOR_Y + 0.14, z: boardroomDoorZ, mode: 'walk' });
-
-  // Route cleanly around the grand table to avoid clipping through it
   if (seat.isChairman) {
-    pts.push({ x: seat.x, y: seat.y, z: boardroomDoorZ, mode: 'walk' });
+    // Chairman walks cleanly along south aisle -> west end aisle -> head podium (-10.4, -12.0)
+    pts.push({ x: -11.8, y: BOARDROOM_FLOOR_Y, z: -6.5, mode: 'walk' });
+    pts.push({ x: -11.8, y: BOARDROOM_FLOOR_Y, z: seat.z, mode: 'walk' });
     pts.push({ x: seat.x, y: seat.y, z: seat.z, mode: 'walk' });
-  } else if (seat.x < BOARDROOM_CENTER_X) {
-    // Left side aisle
-    pts.push({ x: 6.3, y: seat.y, z: boardroomDoorZ, mode: 'walk' });
-    pts.push({ x: 6.3, y: seat.y, z: seat.z, mode: 'walk' });
+  } else if (seat.z > -12.0) {
+    // South-side attendees walk straight along south perimeter aisle (z = -6.8) -> step north into chair
+    pts.push({ x: seat.x, y: BOARDROOM_FLOOR_Y, z: -6.8, mode: 'walk' });
     pts.push({ x: seat.x, y: seat.y, z: seat.z, mode: 'walk' });
   } else {
-    // Right side aisle behind chairman head
-    pts.push({ x: 14.8, y: seat.y, z: boardroomDoorZ, mode: 'walk' });
-    pts.push({ x: 14.8, y: seat.y, z: seat.z, mode: 'walk' });
+    // North-side attendees & Vice Chairman walk cleanly around nearest end of table (west -11.8 or east +11.6)!
+    const endAisleX = seat.x <= 0 ? -11.8 : 11.6;
+    pts.push({ x: endAisleX, y: BOARDROOM_FLOOR_Y, z: -6.5, mode: 'walk' });
+    pts.push({ x: endAisleX, y: BOARDROOM_FLOOR_Y, z: -17.3, mode: 'walk' });
+    pts.push({ x: seat.x, y: BOARDROOM_FLOOR_Y, z: -17.3, mode: 'walk' });
     pts.push({ x: seat.x, y: seat.y, z: seat.z, mode: 'walk' });
   }
 
   return pts;
 }
 
-/**
- * Reverses a boardroom path so the employee walks smoothly back to their own desk!
- */
 export function buildReturnPath(forwardPath: Waypoint[]): Waypoint[] {
   return [...forwardPath].reverse().map((p, idx, arr) => ({
     ...p,

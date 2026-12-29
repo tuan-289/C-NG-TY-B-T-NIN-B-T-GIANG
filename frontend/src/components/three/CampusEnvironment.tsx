@@ -165,12 +165,9 @@ const StreetLamp: React.FC<{
       <meshStandardMaterial
         color="#FFFBEB"
         emissive="#FDE68A"
-        emissiveIntensity={night ? 3.5 : 0.4}
+        emissiveIntensity={night ? 3.8 : 0.4}
       />
     </mesh>
-    {night && (
-      <pointLight position={[0, 5.2, 1.1]} intensity={8} distance={14} color="#FEF08A" />
-    )}
   </group>
 );
 
@@ -435,10 +432,10 @@ export const CampusEnvironment: React.FC<CampusEnvironmentProps> = ({ night, sun
 
   return (
     <group name="campus-environment">
-      {/* Expansive metropolitan ground base (zero floating island edge!) */}
+      {/* Inner Campus District Asphalt Base (seamless on top of 760×720 metropolis base!) */}
       <mesh position={[0, -0.18, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[540, 500]} />
-        <meshStandardMaterial color={night ? '#08101C' : '#64748B'} roughness={0.95} />
+        <planeGeometry args={[280, 260]} />
+        <meshStandardMaterial color={night ? '#0F1B2E' : '#475569'} roughness={0.95} />
       </mesh>
 
       {/* Outer Ring Road Network */}
@@ -485,10 +482,17 @@ export const CampusEnvironment: React.FC<CampusEnvironmentProps> = ({ night, sun
         <meshStandardMaterial color={night ? '#0F271B' : '#2D6A43'} roughness={0.92} />
       </mesh>
 
-      {/* Paved granite campus plaza uniting Service Center, 10-Story HQ & 2-Story Mega Showroom */}
+      {/* Paved granite campus plaza uniting Service Center, 4-Story HQ & 2-Story Mega Showroom */}
       <mesh position={[0, 0.002, -4]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[142, 54]} />
-        <meshStandardMaterial map={pavingTex} color="#334155" roughness={0.62} metalness={0.14} />
+        <meshStandardMaterial
+          map={pavingTex}
+          color={night ? '#475569' : '#334155'}
+          emissive={night ? '#162844' : '#000000'}
+          emissiveIntensity={night ? 0.36 : 0}
+          roughness={night ? 0.35 : 0.62}
+          metalness={night ? 0.3 : 0.14}
+        />
       </mesh>
 
       {/* Main East-West dark asphalt boulevard (Z = 24.5 to 36.5) */}
@@ -497,8 +501,8 @@ export const CampusEnvironment: React.FC<CampusEnvironmentProps> = ({ night, sun
         <meshStandardMaterial map={asphaltTex} roughness={0.84} />
       </mesh>
 
-      {/* North-South cross streets on East & West */}
-      {[-74, 74].map((rx) => (
+      {/* North-South cross streets cleanly outside Service Center & Mega Showroom */}
+      {[-78, 76].map((rx) => (
         <mesh key={rx} position={[rx, 0.018, 4]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
           <planeGeometry args={[10.5, 160]} />
           <meshStandardMaterial color="#1F2937" roughness={0.88} />
@@ -601,8 +605,8 @@ export const CampusEnvironment: React.FC<CampusEnvironmentProps> = ({ night, sun
 
       {/* Colorful Landscaping positioned cleanly outside all 3 buildings */}
       {[
-        [-64, 0, 18], [-64, 0, 4], [-64, 0, -10], [-64, 0, -24],
-        [61, 0, 18], [61, 0, 4], [61, 0, -10], [61, 0, -24],
+        [-70, 0, 18], [-70, 0, 4], [-70, 0, -10], [-70, 0, -24],
+        [63, 0, 18], [63, 0, 4], [63, 0, -10], [63, 0, -24],
         [-18, 0, 20.8], [18, 0, 20.8], [-32, 0, 38.6], [32, 0, 38.6]
       ].map((pos, idx) => (
         <BroadleafTree
